@@ -123,6 +123,7 @@ html[data-theme="light"] .action{background:#0c71c312}
 .monitored-domains-icon{mask-image:url('/monitored-domains.svg');-webkit-mask-image:url('/monitored-domains.svg')}
 .system-status-icon{mask-image:url('/system-status.svg');-webkit-mask-image:url('/system-status.svg')}
 .run-checks-icon{mask-image:url('/run-checks.svg');-webkit-mask-image:url('/run-checks.svg')}
+.renewals-icon{mask-image:url('/renewals.svg');-webkit-mask-image:url('/renewals.svg')}
 .lookup-tools-icon{mask-image:url('/run-checks.svg');-webkit-mask-image:url('/run-checks.svg')}
 .settings-icon{width:20px;height:20px;mask-image:url('/settings.svg');-webkit-mask-image:url('/settings.svg')}
 .status-symbol{width:16px;height:16px;vertical-align:-2px;mask-image:url('/status.svg');-webkit-mask-image:url('/status.svg')}

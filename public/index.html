@@ -21,7 +21,7 @@
   <header>
     <a class="brand" href="/" data-route="/">
       <img src="/domainposture.svg" alt="">
-      <span class="brand-copy"><strong>DomainPosture</strong><small id="version">v3.7.0</small></span>
+      <span class="brand-copy"><strong>DomainPosture</strong><small id="version">v4.0.0</small></span>
     </a>
     <nav class="topnav" aria-label="Primary navigation">
       <a class="toolbar-button" href="/" data-route="/" aria-label="Dashboard" title="Dashboard"><span class="toolbar-icon dashboard-icon" aria-hidden="true"></span><span class="toolbar-label">Dashboard</span></a>
@@ -29,6 +29,7 @@
         <button id="domain-menu-button" class="toolbar-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Domains" title="Domains"><span class="toolbar-icon monitored-domains-icon" aria-hidden="true"></span><span class="toolbar-label">Domains</span><span class="menu-chevron" aria-hidden="true">⌄</span></button>
         <div id="domain-menu-list" class="domain-menu-list" role="menu" hidden></div>
       </div>
+      <a class="toolbar-button" href="/renewals" data-route="/renewals" aria-label="Renewals" title="Renewals"><span class="toolbar-icon renewals-icon" aria-hidden="true"></span><span class="toolbar-label">Renewals</span></a>
       <a class="toolbar-button" href="/tools" data-route="/tools" aria-label="Lookup Center" title="Lookup Center"><span class="toolbar-icon lookup-tools-icon" aria-hidden="true"></span><span class="toolbar-label">Lookup Center</span></a>
     </nav>
     <div class="header-actions">
@@ -69,6 +70,21 @@
     <section class="report-center" id="report-center" tabindex="-1">
       <div class="heading"><div><small>Report center</small><h2>Observed email traffic</h2></div><p>Shows information only for checks enabled for this domain.</p></div>
       <div id="domain-reports" class="report-grid"></div>
+    </section>
+  </main>
+
+  <main id="renewals-view" hidden>
+    <section class="page-intro">
+      <h1>Renewals</h1>
+      <p>Review published registration expiration dates and the certificates currently presented by monitored services.</p>
+    </section>
+    <section class="overview-section">
+      <h2>Domain registrations</h2>
+      <div id="registration-renewals" class="renewals-table"></div>
+    </section>
+    <section class="overview-section">
+      <h2>TLS certificates</h2>
+      <div id="certificate-renewals" class="renewals-table"></div>
     </section>
   </main>
 
@@ -246,6 +262,7 @@
           <div id="discord-webhook-field" class="field"><label for="discord-webhook">Webhook URL</label><input id="discord-webhook" type="password" inputmode="url" autocomplete="new-password" placeholder="https://discord.com/api/webhooks/…"><p>Save settings before testing a new or changed webhook.</p></div>
           <div class="settings-button-row"><button id="change-discord-webhook" class="secondary-action" type="button" hidden>Change webhook URL</button><button id="test-discord-webhook" class="secondary-action" type="button">Test notification</button></div>
           <label class="toggle"><input id="discord-enabled" type="checkbox"><span>Enable Discord notifications</span></label>
+          <label class="toggle"><input id="registration-notifications-enabled" type="checkbox"><span>Registration expiration, registrar changes, and registry holds</span></label>
           <label class="toggle"><input id="ssl-notifications-enabled" type="checkbox"><span>Certificate milestone and recovery notifications</span></label>
           <label class="toggle"><input id="attention-notifications-enabled" type="checkbox"><span>Needs Attention and recovery notifications</span></label>
           <label class="toggle"><input id="dns-notifications-enabled" type="checkbox"><span>Confirmed DNS record change notifications</span></label>

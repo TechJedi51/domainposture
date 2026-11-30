@@ -1,6 +1,6 @@
 # DomainPosture
 
-DomainPosture 3.7.0 is a focused domain-health dashboard. It combines email posture checks and report analysis with public and origin SSL/TLS certificate monitoring, on-demand DNS and network lookups, and optional DNS change alerts. Each domain can enable only the review sections that apply to it, and the Domain Score includes only checks from enabled scored sections.
+DomainPosture 4.0.0 is a focused domain-health dashboard. It combines email posture checks and report analysis with public and origin SSL/TLS certificate monitoring, on-demand DNS and network lookups, scheduled registration monitoring, and optional DNS change alerts. Each domain can enable only the review sections that apply to it, and the Domain Score includes only checks from enabled scored sections.
 
 The application evolved in place from MailPosture. Existing domains, settings, report data, ParseDMARC configuration, OpenSearch data, snapshots, and Docker volumes remain usable. Some legacy internal names are intentionally retained where renaming them would risk data loss; see [Upgrading from MailPosture](#upgrading-from-mailposture).
 
@@ -126,6 +126,33 @@ The first successful observation establishes a baseline and sends no notificatio
 
 These checks follow the DNS definitions in [RFC 1035](https://www.rfc-editor.org/info/rfc1035/) and TLS reporting record format in [RFC 8460](https://www.rfc-editor.org/info/rfc8460/). DNSSEC validation uses the [Google Public DNS JSON API](https://developers.google.com/speed/public-dns/docs/doh/json), registration discovery uses the [IANA RDAP bootstrap registry](https://www.iana.org/assignments/rdap-dns/rdap-dns.xhtml), and ASN mapping uses [Team Cymru's IP-to-ASN service](https://www.team-cymru.com/ip-asn-mapping). DNS blocklist access can be restricted by provider policy; see the [Spamhaus DNSBL usage requirements](https://www.spamhaus.org/faqs/dnsbl-usage/).
 
+## Registration monitoring and Renewals
+
+The **Renewals** page lists published registration expirations separately from the
+expiration of live public, origin, and additional TLS endpoint certificates. Known
+dates appear earliest first, followed by unavailable dates. A passed RDAP date
+identifies the published deadline. Confirm the registration and auto-renew status
+with your registrar.
+
+DomainPosture reuses the Lookup Center’s RDAP implementation. It obtains the
+registry service from IANA and sends the monitored hostname to the applicable
+public RDAP service. When the service returns a parent registration for a monitored
+subdomain, both names appear in the table. The page shows the registrar, registry
+status, source, and last successful lookup. Missing dates are shown as unpublished
+and failed lookups keep the previous result visible with a freshness notice.
+
+Registration checks run during normal refreshes, with up to 12 due lookups per
+refresh and three at a time. Successful lookups are due again after 24 hours and
+failed lookups retry after an hour. **Check Now** on a domain also rechecks its
+registration. Registration data and alert history persist in application state.
+Registration results are outside the Domain Score.
+
+With Discord notifications configured, registration alerts are enabled by default
+and have their own switch under **Settings → General → Discord notifications**.
+Alerts cover the 30-, 14-, and 7-day milestones, passed expiration dates, changes
+to a known registrar, and newly observed client or server holds. A first lookup can
+alert on a registration already near expiration or on hold.
+
 ## Discord notifications
 
 Enter the webhook under **Settings → General → Discord notifications**. DomainPosture stores it with the report-mailbox password in an authenticated AES-256-GCM envelope at `/data/secrets.json` and never returns its value to the browser. After it is saved, the URL field is hidden; select **Change webhook URL** to replace it. Select **Test notification** to verify that Discord accepts a message from the saved or environment webhook.
@@ -230,7 +257,7 @@ Deprecated `MAILPOSTURE_IMAGE`, `MAILPOSTURE_DISCORD_WEBHOOK`, `MAILPOSTURE_SETT
 
 1. Back up the existing `/data` volume or `${ROOT}/mailposture` directory and the OpenSearch snapshot repository.
 2. Do not delete or recreate Docker volumes, OpenSearch data, or the report mailbox.
-3. Pull or build the DomainPosture 3.7.0 image.
+3. Pull or build the DomainPosture 4.0.0 image.
 4. Keep the existing `mailposture_data` volume or legacy host path during the first upgrade. The supplied Compose defaults do this automatically.
 5. Remove `DOMAINPOSTURE_SECRETS_KEY_FILE` and the Compose `secrets` mount unless you intend to keep using an external key. Then start the updated stack.
 6. Open Settings, create the secrets encryption key, and save the displayed recovery key in a secure password manager.
@@ -242,7 +269,7 @@ Settings are normalized to schema 12 when loaded. Existing domain and report set
 
 The Compose project and service keys, default standalone paths, snapshot repository name, internal ParseDMARC runtime path, internal OpenSearch policy name, compatibility network aliases, and named diagnostic volumes still contain `mailposture`. They are deliberately retained so Compose can recreate the existing service in place and reuse its data. The container name, primary network alias, user-facing branding, preferred environment variables, package metadata, and new files use DomainPosture.
 
-Rollback is to stop the 3.7.0 containers, restore the pre-upgrade `/data` backup, and restart the prior image. Preserve the 3.1 encryption key even after rollback so encrypted secrets can be recovered later.
+Rollback is to stop the 4.0.0 containers, restore the pre-upgrade `/data` backup, and restart the prior image. Preserve the 3.1 encryption key even after rollback so encrypted secrets can be recovered later.
 
 ## Data and privacy
 
@@ -405,7 +432,7 @@ node --check public/app.js
 
 The test suite covers settings migration, section-controlled scoring, public/origin argument construction, encrypted secret round trips, managed-key rotation and interrupted-rotation recovery, SMTP concurrency, shared-MX deduplication, cooldown and 421 backoff, DNS normalization and caching, TLS-RPT lookup validation, DNS change confirmation and notification state, input rejection, JSON normalization, distinct cached paths, status thresholds, forced and scheduled-cache behavior, Discord webhook validation, precedence, test delivery, notification milestones, recovery, UI wiring, container module inclusion, and existing email posture behavior.
 
-The integration follows the current upstream [ssl-watch documentation](https://github.com/idesyatov/ssl-watch) and pins version 1.17.2. Its MIT attribution is retained in `THIRD_PARTY_NOTICES.md`. The project uses semantic versioning; the current DomainPosture release is `3.7.0`.
+The integration follows the current upstream [ssl-watch documentation](https://github.com/idesyatov/ssl-watch) and pins version 1.17.2. Its MIT attribution is retained in `THIRD_PARTY_NOTICES.md`. The project uses semantic versioning; the current DomainPosture release is `4.0.0`.
 
 ## Repository rename
 

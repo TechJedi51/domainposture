@@ -104,6 +104,7 @@ function setDomainSort(mode, persist = true) {
   if (persist) localStorage.setItem('domainposture-domain-sort', state.domainSort);
   document.querySelectorAll('input[name="domain-sort"]').forEach(input => { input.checked = input.value === state.domainSort; });
   renderDomainMenu();
+  if (state.route === '/renewals') renderRenewals();
 }
 
 function tlsEndpoint(check, domain) {
@@ -339,6 +340,50 @@ function renderDomain() {
     return `<button class="card ${esc(check.status)}${days === null ? '' : ' tls-card'}${bimiLogo ? ' bimi-card' : ''}" data-check="${esc(check.id)}">${days === null ? '' : `<span class="certificate-days" aria-hidden="true">${number(days)}</span>`}<div class="card-content"><div class="card-top"><span><span class="label">${esc(check.label)}</span>${endpoint ? `<span class="card-context">${esc(endpoint)}</span>` : ''}</span><span class="state ${check.status}">${names[check.status]}</span></div>${bimiLogo}<h3>${esc(check.summary)}</h3><p>${esc(check.detail)}</p></div></button>`;
   }).join('');
   $('#domain-reports').innerHTML = detailCards(domain.reports, domain.check_sections, domain.dns_monitoring_enabled);
+}
+
+function renderRenewals() {
+  const now = Date.now();
+  const expirationTime = value => Date.parse(value) || Infinity;
+  const expiration = (value, missing) => {
+    const milliseconds = expirationTime(value) - now;
+    if (!Number.isFinite(milliseconds)) return esc(missing);
+    const days = Math.ceil(milliseconds / 86400000);
+    const severity = milliseconds <= 0 ? 'critical' : days <= 30 ? 'warning' : 'healthy';
+    const status = milliseconds <= 0 ? 'Date passed' : days === 1 ? '1 day left' : `${days} days left`;
+    return `<time datetime="${esc(value)}">${esc(lookupDate(value))}</time> <span class="state ${severity}">${esc(status)}</span>`;
+  };
+  const renderTable = (selector, headings, rows, empty) => {
+    rows.sort((a, b) => expirationTime(a.expires) - expirationTime(b.expires) || a.domain.localeCompare(b.domain));
+    $(selector).innerHTML = rows.length ? `<table><thead><tr>${headings.map(heading => `<th scope="col">${esc(heading)}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr><th scope="row">${esc(row.domain)}</th>${row.cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table>` : `<p>${esc(empty)}</p>`;
+  };
+  const registrations = Object.entries(state.data?.registrations || {}).map(([domain, entry]) => {
+    const record = entry.record;
+    const checked = record ? lookupDate(record.checked_at) : 'No successful lookup';
+    const freshness = entry.error ? `<p>${esc(entry.error)} · ${esc(lookupDate(entry.attempted_at))}${record ? ' · Showing last successful result' : ''}</p>` : !entry.attempted_at ? '<p>Awaiting lookup</p>' : '';
+    return { domain, expires: record?.expires_at, cells: [
+      esc(record?.domain || 'Unavailable'),
+      esc(record?.registrar || (record ? 'Not published' : 'Unavailable')),
+      expiration(record?.expires_at, record ? 'Not published' : 'Unavailable'),
+      esc(record?.statuses?.join(', ') || (record ? 'Not published' : 'Unavailable')),
+      `${esc(checked)}${freshness}${record?.source ? `<small>${esc(record.source)}</small>` : ''}`
+    ] };
+  });
+  const certificates = (state.data?.domains || []).flatMap(domain => {
+    const checks = [...certificateChecks(domain), ...domain.checks.filter(check => check.id.startsWith('tls_') && check.evidence?.check_type === 'endpoint').map(check => check.evidence)];
+    return checks.map(check => ({
+      domain: domain.domain,
+      expires: check.not_after,
+      cells: [
+        esc(check.check_type === 'origin' ? 'Origin HTTPS' : check.check_type === 'public' ? 'Public HTTPS' : `${check.host}:${check.port}`),
+        expiration(check.not_after, 'Unavailable'),
+        esc(check.status_label || 'Unavailable'),
+        esc(lookupDate(check.checked_at))
+      ]
+    }));
+  });
+  renderTable('#registration-renewals', ['Monitored domain', 'Registered domain', 'Registrar', 'Published expiration', 'Registry status', 'RDAP lookup'], registrations, 'Registration results appear after monitored domains are checked.');
+  renderTable('#certificate-renewals', ['Monitored domain', 'Certificate', 'Expiration', 'Status', 'Last checked'], certificates, 'Certificate results appear for monitored services with TLS checks enabled.');
 }
 
 function renderStatus() {
@@ -651,6 +696,7 @@ async function loadSettings() {
   $('#request-timeout').value = settings.request_timeout_ms;
   $('#smtp-probe-cooldown').value = settings.smtp_probe_cooldown_minutes;
   $('#discord-enabled').checked = settings.notifications.discord_enabled;
+  $('#registration-notifications-enabled').checked = settings.notifications.registration_enabled;
   $('#ssl-notifications-enabled').checked = settings.notifications.ssl_enabled;
   $('#attention-notifications-enabled').checked = settings.notifications.needs_attention_enabled;
   $('#dns-notifications-enabled').checked = settings.notifications.dns_changes_enabled;
@@ -1057,6 +1103,7 @@ async function saveSettings(event) {
       notifications: {
         discord_enabled: $('#discord-enabled').checked,
         ssl_enabled: $('#ssl-notifications-enabled').checked,
+        registration_enabled: $('#registration-notifications-enabled').checked,
         needs_attention_enabled: $('#attention-notifications-enabled').checked,
         dns_changes_enabled: $('#dns-notifications-enabled').checked,
         ssl_warning_threshold: Number($('#ssl-warning-threshold').value),
@@ -1163,7 +1210,7 @@ async function saveSettings(event) {
 }
 
 function normalizedRoute(pathname) {
-  return ['/', '/domains', '/tools', '/status', '/settings', '/help'].includes(pathname) ? pathname : '/';
+  return ['/', '/domains', '/renewals', '/tools', '/status', '/settings', '/help'].includes(pathname) ? pathname : '/';
 }
 
 async function showRoute(pathname, push = false) {
@@ -1171,9 +1218,9 @@ async function showRoute(pathname, push = false) {
   state.route = route;
   $('#domain-menu-list').hidden = true;
   $('#domain-menu-button').setAttribute('aria-expanded', 'false');
-  document.title = `${{ '/': 'Dashboard', '/domains': 'Domains', '/tools': 'Lookup Center', '/status': 'System Status', '/settings': 'Settings', '/help': 'Help' }[route]} · DomainPosture`;
+  document.title = `${{ '/': 'Dashboard', '/domains': 'Domains', '/renewals': 'Renewals', '/tools': 'Lookup Center', '/status': 'System Status', '/settings': 'Settings', '/help': 'Help' }[route]} · DomainPosture`;
   if (push) history.pushState({}, '', route);
-  const viewByRoute = { '/': '#dashboard-view', '/domains': '#domains-view', '/tools': '#tools-view', '/status': '#system-status-view', '/settings': '#settings-view', '/help': '#help-view' };
+  const viewByRoute = { '/': '#dashboard-view', '/domains': '#domains-view', '/renewals': '#renewals-view', '/tools': '#tools-view', '/status': '#system-status-view', '/settings': '#settings-view', '/help': '#help-view' };
   Object.values(viewByRoute).forEach(selector => { $(selector).hidden = selector !== viewByRoute[route]; });
   const quiet = ['/tools', '/settings', '/help'].includes(route);
   $('#refresh').hidden = quiet;
@@ -1188,6 +1235,7 @@ async function showRoute(pathname, push = false) {
   }
   if (route === '/') renderDashboard();
   if (route === '/domains') renderDomain();
+  if (route === '/renewals') renderRenewals();
   if (route === '/status') await loadSystemStatus();
 }
 

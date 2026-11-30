@@ -13,6 +13,7 @@ const { smtpDiagnostics, evaluateSmtpEvidence, smtpResult, smtpBannerHostname, s
 const { spfCheck, tlsRptCheck, reputationCheck, validateTlsRptRecord, reverseIp } = require('./dns-security');
 const dnsTools = require('./dns-tools');
 const sslMonitor = require('./ssl-monitor');
+const { checkRegistrations } = require('./registration-monitor');
 
 const PORT = Number(process.env.PORT || 8080);
 const APP_VERSION = process.env.APP_VERSION || PACKAGE_VERSION;
@@ -299,6 +300,7 @@ function normalizeNotifications(input = {}) {
   return {
     discord_enabled: input.discord_enabled !== false,
     ssl_enabled: input.ssl_enabled !== false,
+    registration_enabled: input.registration_enabled !== false,
     needs_attention_enabled: input.needs_attention_enabled !== false,
     dns_changes_enabled: input.dns_changes_enabled !== false,
     ssl_warning_threshold: warningThreshold,
@@ -620,7 +622,7 @@ function secretsStorageStatus() {
 }
 
 function defaultOperationalState() {
-  return { schema_version: 1, certificates: {}, notifications: { certificates: {}, domains: {}, dns_records: {} } };
+  return { schema_version: 1, certificates: {}, registrations: {}, notifications: { certificates: {}, domains: {}, dns_records: {} } };
 }
 
 function getOperationalState() {
@@ -630,6 +632,7 @@ function getOperationalState() {
     operationalState = {
       ...defaultOperationalState(),
       ...saved,
+      registrations: saved.registrations && typeof saved.registrations === 'object' ? saved.registrations : {},
       certificates: saved.certificates && typeof saved.certificates === 'object' ? saved.certificates : {},
       notifications: {
         certificates: saved.notifications?.certificates && typeof saved.notifications.certificates === 'object' ? saved.notifications.certificates : {},
@@ -1776,6 +1779,7 @@ async function refresh(options = {}) {
     try {
       const config = process.env.DEMO_MODE === 'true' ? null : settingsConfig();
       let domains;
+      let registrations = {};
       if (!config) {
         domains = [demo()];
       } else {
@@ -1829,6 +1833,21 @@ async function refresh(options = {}) {
           for (const key of Object.keys(dnsRecordState)) if (!activeDnsRecords.has(key)) delete dnsRecordState[key];
         }
         for (const domain of checked) await processNotifications(domain, { ...config.notifications, dns_change_confirmations: config.dns_change_confirmations });
+        const cache = getOperationalState().registrations;
+        const monitored = config.domains.map(entry => entry.domain);
+        for (const domain of Object.keys(cache)) {
+          if (!monitored.includes(domain)) delete cache[domain];
+        }
+        await checkRegistrations(entries.map(entry => entry.domain), cache, {
+          forceDomain: options.forceCertificates ? options.domain : null,
+          timeoutMs: requestTimeoutMs,
+          send: config.notifications.discord_enabled && config.notifications.registration_enabled && discordWebhookUrl()
+            ? sendDiscordMessage : null
+        });
+        registrations = Object.fromEntries(monitored.map(domain => {
+          const entry = cache[domain];
+          return [domain, { record: entry?.record || null, attempted_at: entry?.attempted_at || null, error: entry?.error || null }];
+        }));
         await saveOperationalState();
       }
       snapshot = {
@@ -1837,6 +1856,7 @@ async function refresh(options = {}) {
         refreshing: false,
         configuration_required: !domains.length,
         domains,
+        registrations,
         summary: {
           critical: domains.reduce((n, d) => n + d.counts.critical, 0),
           warning: domains.reduce((n, d) => n + d.counts.warning, 0),
@@ -1889,7 +1909,7 @@ function sameOriginRequest(req) {
   if (!origin) return true;
   try { return new URL(origin).host === req.headers.host; } catch (_) { return false; }
 }
-function staticFile(req, res) { const pathname = req.url.split('?')[0]; const name = ['/', '/domains', '/tools', '/status', '/settings', '/help'].includes(pathname) ? 'index.html' : pathname.replace(/^\//, ''); const file = path.normalize(path.join(PUBLIC, name)); if (!file.startsWith(PUBLIC)) { res.writeHead(403); return res.end(); } fs.readFile(file, (e, data) => { if (e) { res.writeHead(404); return res.end(); } const type = { '.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml' }[path.extname(file)] || 'application/octet-stream'; res.writeHead(200, { 'content-type': type, 'x-content-type-options':'nosniff' }); res.end(data); }); }
+function staticFile(req, res) { const pathname = req.url.split('?')[0]; const name = ['/', '/domains', '/renewals', '/tools', '/status', '/settings', '/help'].includes(pathname) ? 'index.html' : pathname.replace(/^\//, ''); const file = path.normalize(path.join(PUBLIC, name)); if (!file.startsWith(PUBLIC)) { res.writeHead(403); return res.end(); } fs.readFile(file, (e, data) => { if (e) { res.writeHead(404); return res.end(); } const type = { '.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml' }[path.extname(file)] || 'application/octet-stream'; res.writeHead(200, { 'content-type': type, 'x-content-type-options':'nosniff' }); res.end(data); }); }
 function scheduleRefresh(minutes) { if (refreshTimer) clearInterval(refreshTimer); refreshTimer = setInterval(refresh, Math.max(1, minutes) * 60000); refreshTimer.unref(); }
 function scheduleRefreshAfterSettingsSave(settings) {
   const precedingRefresh = activeRefresh;
