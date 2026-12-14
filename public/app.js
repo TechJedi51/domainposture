@@ -86,6 +86,26 @@ function issuesFor(domain) {
   return domain.checks.filter(check => ['critical', 'warning'].includes(check.status)).sort((a, b) => (a.status === b.status ? 0 : a.status === 'critical' ? -1 : 1));
 }
 
+function fillGroupSelect(select, groups, firstLabel, value = select.value) {
+  select.replaceChildren(new Option(firstLabel, ''), ...groups.map(group => new Option(group.name, group.id)));
+  if (firstLabel === 'All Groups') select.add(new Option('Ungrouped', ':ungrouped'));
+  select.value = [...select.options].some(option => option.value === value) ? value : '';
+}
+
+function matchesGroup(group, filter) {
+  return !filter || (filter === ':ungrouped' ? !group : group === filter);
+}
+
+function groupRows(rows, key) {
+  const groups = new Map();
+  for (const row of rows) {
+    const label = key(row);
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(row);
+  }
+  return groups;
+}
+
 function renderDomainMenu() {
   const menu = $('#domain-menu-list');
   if (!menu) return;
@@ -95,7 +115,7 @@ function renderDomainMenu() {
     ? a.domain.domain.localeCompare(b.domain.domain)
     : (rank[a.domain.status] ?? 4) - (rank[b.domain.status] ?? 4) || a.domain.domain.localeCompare(b.domain.domain));
   menu.innerHTML = domains.length
-    ? domains.map(({ domain, index }) => `<button type="button" role="menuitem" data-menu-domain="${index}"${index === state.selected ? ' aria-current="true"' : ''}>${statusSymbol(domain.status)}<span>${esc(domain.domain)}</span><small>${esc(names[domain.status] || domain.status)}</small></button>`).join('')
+    ? [...groupRows(domains.sort((a, b) => Number(issuesFor(b.domain).length > 0) - Number(issuesFor(a.domain).length > 0)), item => issuesFor(item.domain).length ? 'Needs Action' : 'Healthy')].map(([label, entries]) => `<div class="domain-menu-heading" role="presentation">${label}</div>${entries.map(({ domain, index }) => `<button type="button" role="menuitem" data-menu-domain="${index}"${index === state.selected ? ' aria-current="true"' : ''}>${statusSymbol(domain.status)}<span>${esc(domain.domain)}</span><small>${esc(names[domain.status] || domain.status)}</small></button>`).join('')}`).join('')
     : '<a href="/settings" data-route="/settings" role="menuitem">Add a monitored domain</a>';
 }
 
@@ -255,6 +275,9 @@ function setTheme(mode, persist = true) {
 function renderDashboard() {
   const data = state.data;
   if (!data) return;
+  const filter = $('#dashboard-group');
+  fillGroupSelect(filter, data.groups || [], 'All Groups');
+  const domains = data.domains.filter(domain => matchesGroup(data.domain_groups?.[domain.domain], filter.value));
   if (data.error && !data.domains.length) {
     $('#master-score').innerHTML = `<span>Unavailable</span><span id="updated" class="master-updated">${esc(ago(data.generated_at))}</span>`;
     $('#domain-scores').innerHTML = `<div class="error">${esc(data.error)}</div>`;
@@ -262,31 +285,37 @@ function renderDashboard() {
     $('#organization-reports').innerHTML = '';
     return;
   }
-  if (!data.domains.length) {
+  if (!domains.length) {
     $('#master-score').innerHTML = `<strong>—</strong><span>No domains configured</span><span id="updated" class="master-updated">${esc(ago(data.generated_at))}</span>`;
     $('#domain-scores').innerHTML = '<div class="empty-state"><h3>Add your first domain</h3><p>Configure a domain, its DKIM selectors, and its TLS certificate endpoints.</p><a href="/settings" data-route="/settings">Open Settings →</a></div>';
+    if (filter.value) {
+      $('#master-score').innerHTML = '<strong>—</strong><span>No domains in this group</span>';
+      $('#domain-scores').textContent = 'No monitored domains in this group.';
+    }
     $('#master-attention').innerHTML = '<div class="clear">There are no domains to evaluate.</div>';
     $('#organization-reports').innerHTML = '<div class="empty-state"><h3>No report data yet</h3><p>Add a domain and connect a report source.</p></div>';
     $('#master-issue-count').textContent = '0 open';
     return;
   }
-  const domainScores = data.domains.map(score);
+  const domainScores = domains.map(score);
   const master = Math.round(domainScores.reduce((total, value) => total + value, 0) / domainScores.length);
-  const issueCount = data.domains.reduce((total, domain) => total + issuesFor(domain).length, 0);
+  const issueCount = domains.reduce((total, domain) => total + issuesFor(domain).length, 0);
   const masterStatus = scoreStatus(master);
   $('#master-score').innerHTML = `<span class="score-watermark status-symbol ${masterStatus}" aria-hidden="true"></span><div class="score-content"><strong>${master}</strong><span>Master score out of 100</span><div class="bar"><i style="width:${master}%"></i></div><span id="updated" class="master-updated">${esc(ago(data.generated_at))}</span></div>`;
-  $('#domain-scores').innerHTML = data.domains.map((domain, index) => {
+  $('#domain-scores').innerHTML = domains.map((domain, index) => {
     const value = domainScores[index];
+    const domainIndex = data.domains.indexOf(domain);
     const ignored = domain.counts.ignored ? ` · ${domain.counts.ignored} ignored` : '';
-    return `<button class="domain-score-card" data-open-domain="${index}"><div class="domain-score-top"><span>${statusSymbol(domain.status)}${esc(domain.domain)}</span><span class="state ${domain.status}">${names[domain.status]}</span></div>${domainScoreMetadata(domain)}<strong>${value}</strong><div class="bar"><i style="width:${value}%"></i></div><p>${domain.counts.critical} critical · ${domain.counts.warning} review${ignored}</p></button>`;
+    return `<button class="domain-score-card" data-open-domain="${domainIndex}"><div class="domain-score-top"><span>${statusSymbol(domain.status)}${esc(domain.domain)}</span><span class="state ${domain.status}">${names[domain.status]}</span></div>${domainScoreMetadata(domain)}<strong>${value}</strong><div class="bar"><i style="width:${value}%"></i></div><p>${domain.counts.critical} critical · ${domain.counts.warning} review${ignored}</p></button>`;
   }).join('');
   $('#master-issue-count').textContent = issueCount ? `${issueCount} open` : 'Clear';
-  $('#master-attention').innerHTML = issueCount ? data.domains.map((domain, domainIndex) => {
+  $('#master-attention').innerHTML = issueCount ? domains.map(domain => {
+    const domainIndex = data.domains.indexOf(domain);
     const issues = issuesFor(domain);
     if (!issues.length) return '';
     return `<section class="attention-group"><div class="attention-group-heading"><h3>${esc(domain.domain)}</h3><button data-open-domain="${domainIndex}">View domain →</button></div>${issues.map(check => `<article class="issue ${check.status}"><span class="issue-status">${statusSymbol(check.status)}</span><span class="control">${esc(check.label)}</span><div><h3>${esc(check.summary)}</h3><p>${esc(check.action)}</p></div><button class="view" data-dashboard-check="${esc(check.id)}" data-domain-index="${domainIndex}">View →</button></article>`).join('')}</section>`;
   }).join('') : '<div class="clear">No immediate actions. Every configured control passed its threshold.</div>';
-  const reports = organizationReports(data.domains);
+  const reports = organizationReports(domains);
   $('#organization-reports').innerHTML = `${aggregateCard(reports.aggregate)}${smtpTlsCard(reports.smtp_tls)}${dmarcReportersCard(reports.aggregate)}${failureCard(reports.failure)}${reportingOrganizationsCard(reports.smtp_tls)}`;
 }
 
@@ -415,30 +444,59 @@ async function copyText(text) {
   }
 }
 
+const registryStatuses = {
+  healthy: 'Active or OK',
+  warning: 'Registry restriction or pending change',
+  critical: 'Registration on hold, inactive, or in redemption or deletion',
+  info: 'Other registry status or unavailable'
+};
+
+function renewalStatusIcon(severity, label) {
+  return `<span class="renewal-status-icon" tabindex="0" aria-label="${esc(label)}">${statusSymbol(severity, label)}<span class="renewal-tooltip" aria-hidden="true">${esc(label)}</span></span>`;
+}
+
+function registryStatusMarkup(record) {
+  const statuses = record?.statuses || [];
+  if (!statuses.length) return renewalStatusIcon('info', record ? 'Registry status unpublished' : 'Registry lookup unavailable');
+  return statuses.map(status => {
+    const value = status.toLowerCase().replace(/[^a-z]/g, '');
+    const severity = /hold|inactive|redemptionperiod|pendingdelete/.test(value) ? 'critical'
+      : /prohibited|pending/.test(value) ? 'warning'
+      : ['active', 'ok'].includes(value) ? 'healthy' : 'info';
+    return renewalStatusIcon(severity, `${status} · ${registryStatuses[severity]}`);
+  }).join(' ');
+}
+
 function renderRenewals() {
   const now = Date.now();
   const expirationTime = value => Date.parse(value) || Infinity;
-  const expiration = (value, missing) => {
+  const expiration = (value, missing, threshold = 30) => {
     const milliseconds = expirationTime(value) - now;
     if (!Number.isFinite(milliseconds)) return esc(missing);
     const days = Math.ceil(milliseconds / 86400000);
-    const severity = milliseconds <= 0 ? 'critical' : days <= 30 ? 'warning' : 'healthy';
+    const severity = milliseconds <= 0 ? 'critical' : days <= threshold ? 'warning' : 'healthy';
     const status = milliseconds <= 0 ? 'Date passed' : days === 1 ? '1 day left' : `${days} days left`;
     return `<time datetime="${esc(value)}">${esc(lookupDate(value))}</time> <span class="state ${severity}">${esc(status)}</span>`;
   };
   const renderTable = (selector, headings, rows, empty) => {
     rows.sort((a, b) => expirationTime(a.expires) - expirationTime(b.expires) || a.domain.localeCompare(b.domain));
-    $(selector).innerHTML = rows.length ? `<table><thead><tr>${headings.map(heading => `<th scope="col">${esc(heading)}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr><th scope="row">${esc(row.domain)}</th>${row.cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table>` : `<p>${esc(empty)}</p>`;
+    const body = [...groupRows(rows, row => row.group)].map(([group, entries]) => {
+      const content = [...groupRows(entries, row => row.registration)].map(([registration, items]) =>
+        `${registration ? `<tr class="registered-domain-heading"><th colspan="${headings.length}">Registered domain · ${esc(registration)}</th></tr>` : ''}${items.map(row => `<tr><th scope="row">${esc(row.domain)}</th>${row.cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}`
+      ).join('');
+      return `<tbody><tr class="renewal-group-heading"><th scope="rowgroup" colspan="${headings.length}">${esc(group || 'Ungrouped')}</th></tr>${content}</tbody>`;
+    }).join('');
+    $(selector).innerHTML = rows.length ? `<table><thead><tr>${headings.map(heading => `<th scope="col">${esc(heading)}</th>`).join('')}</tr></thead>${body}</table>` : `<p>${esc(empty)}</p>`;
   };
   const rows = selectedRenewals();
   renderRenewalForecast(rows, now);
   const exportParams = new URLSearchParams({ filter: $('#renewal-filter').value.trim() });
-  $('#renewal-export').href = `/api/renewals.csv?${exportParams}`;
+  $('#renewal-export').onclick = () => location.assign(`/api/renewals.csv?${exportParams}`);
   $('#renewal-export').hidden = !rows.length;
   const calendarPath = state.renewals?.calendar_path;
   const calendarUrl = calendarPath ? new URL(calendarPath, location.origin).href : '';
   $('#renewal-calendar-url').value = calendarUrl;
-  $('#renewal-calendar-link').href = calendarUrl.replace(/^https?:/, 'webcal:');
+  $('#renewal-calendar-link').onclick = () => location.assign(calendarUrl.replace(/^https?:/, 'webcal:'));
   for (const selector of ['#renewal-calendar-url', '#renewal-calendar-link', '#renewal-calendar-copy', '#renewal-calendar-disable']) {
     $(selector).hidden = !calendarPath;
   }
@@ -448,33 +506,41 @@ function renderRenewals() {
     const record = entry.record;
     const checked = record ? lookupDate(record.checked_at) : 'No successful lookup';
     const freshness = entry.error ? `<p>${esc(entry.error)} · ${esc(lookupDate(entry.attempted_at))}${record ? ' · Showing last successful result' : ''}</p>` : !entry.attempted_at ? '<p>Awaiting lookup</p>' : '';
-    return { domain, expires: record?.expires_at, cells: [
-      esc(record?.domain || 'Unavailable'),
+    return { domain, group: entry.group, registration: record?.domain || 'Unavailable', expires: record?.expires_at, cells: [
       esc(record?.registrar || (record ? 'Not published' : 'Unavailable')),
       expiration(record?.expires_at, record ? 'Not published' : 'Unavailable'),
-      esc(record?.statuses?.join(', ') || (record ? 'Not published' : 'Unavailable')),
-      `${esc(checked)}${freshness}${record?.source ? `<small>${esc(record.source)}</small>` : ''}`,
+      registryStatusMarkup(record),
+      `${esc(checked)}${freshness}`,
       esc(entry.owner || 'Unassigned'),
       esc(entry.registrar_account || '—'),
       esc({ enabled: 'Enabled', disabled: 'Disabled', unknown: 'Unknown' }[entry.auto_renew]),
       esc(entry.fee === '' ? '—' : `${entry.currency} ${entry.fee}`),
-      `<button type="button" class="secondary" data-renewal-edit="${esc(domain)}" aria-label="Edit renewal for ${esc(domain)}">Edit</button>`
+      `<button type="button" class="secondary" data-renewal-edit="${esc(domain)}" aria-label="Edit renewal for ${esc(domain)}">Edit renewal</button>`
     ] };
   });
+  const portfolio = new Map((state.renewals?.rows || []).map(row => [row.domain, row]));
   const certificates = (state.data?.domains || []).flatMap(domain => {
+    const threshold = domain.ssl_warning_threshold ?? 30;
     const checks = [...certificateChecks(domain), ...domain.checks.filter(check => check.id.startsWith('tls_') && check.evidence?.check_type === 'endpoint').map(check => check.evidence)];
     return checks.map(check => ({
       domain: domain.domain,
+      group: portfolio.get(domain.domain)?.group,
       expires: check.not_after,
       cells: [
         esc(check.check_type === 'origin' ? 'Origin HTTPS' : check.check_type === 'public' ? 'Public HTTPS' : `${check.host}:${check.port}`),
-        expiration(check.not_after, 'Unavailable'),
-        esc(check.status_label || 'Unavailable'),
+        expiration(check.not_after, 'Unavailable', threshold),
+        renewalStatusIcon(
+          ['check_failed', 'invalid', 'expired'].includes(check.status) || Date.parse(check.not_after) <= now ? 'critical'
+            : check.days_remaining != null && check.days_remaining <= threshold ? 'warning'
+            : check.status === 'good' || check.not_after ? 'healthy' : 'info',
+          check.status_label || 'Unavailable'
+        ),
         esc(lookupDate(check.checked_at))
       ]
     }));
   });
-  renderTable('#registration-renewals', ['Monitored domain', 'Registered domain', 'Registrar', 'Published expiration', 'Registry status', 'RDAP lookup', 'Owner', 'Registrar account', 'Auto-renew', 'Fee', 'Actions'], registrations, 'No matching monitored domains.');
+  renderTable('#registration-renewals', ['Monitored domain', 'Registrar', 'Published expiration', 'Registry status', 'RDAP lookup', 'Owner', 'Registrar account', 'Auto-renew', 'Fee', 'Actions'], registrations, 'No matching monitored domains.');
+  $('#registry-legend').innerHTML = `<strong>Registry status legend</strong>${Object.entries(registryStatuses).map(([severity, label]) => `<span>${statusSymbol(severity, label)} ${esc(label)}</span>`).join('')}`;
   renderTable('#certificate-renewals', ['Monitored domain', 'Certificate', 'Expiration', 'Status', 'Last checked'], certificates, 'Certificate results appear for monitored services with TLS checks enabled.');
 }
 
@@ -705,10 +771,37 @@ function followBackgroundRefresh(previousGeneratedAt, attempt = 0) {
   }, 1000);
 }
 
+function renderGroupSettings() {
+  const groups = state.settings.groups || [];
+  $('#settings-group-list').innerHTML = groups.map(group => `<div class="editable-row"><div><strong>${esc(group.name)}</strong><span>${esc(group.owner || 'No default owner')} · ${esc(group.registrar_account || 'No default registrar account')}</span></div><div class="row-actions"><button class="symbol-button" type="button" data-edit-group="${group.id}" aria-label="Edit ${esc(group.name)}">✎</button><button class="symbol-button danger-symbol" type="button" data-remove-group="${group.id}" aria-label="Remove ${esc(group.name)}">−</button></div></div>`).join('') || '<p>No groups configured.</p>';
+}
+
+let editingGroupId = '';
+function openGroupEditor(group) {
+  editingGroupId = group?.id || '';
+  const form = $('#group-form');
+  for (const field of ['name', 'owner', 'registrar_account']) form.elements.namedItem(field).value = group?.[field] || '';
+  $('#group-editor-title').textContent = group ? 'Edit group' : 'Add group';
+  $('#group-message').textContent = '';
+  $('#group-dialog').showModal();
+}
+
+function applyGroupChanges() {
+  renderSettingsDomains();
+  $('#settings-message').textContent = 'Group changes are ready. Save settings to apply them.';
+  $('#settings-message').className = 'pending';
+}
+
 function renderSettingsDomains() {
   const settings = state.settings;
   if (!settings) return;
-  $('#settings-domain-list').innerHTML = settings.monitored_domains.length ? settings.monitored_domains.map((domain, index) => {
+  renderGroupSettings();
+  const filter = $('#settings-group');
+  const groups = settings.groups || [];
+  fillGroupSelect(filter, groups, 'All Groups');
+  const rows = settings.monitored_domains.map((domain, index) => {
+    const group = settings.domain_groups?.[domain] || '';
+    if (!matchesGroup(group, filter.value)) return null;
     const selectors = settings.dkim_selectors[domain] || [];
     const endpoints = settings.tls_endpoints[domain] || [];
     const dnsMonitors = settings.dns_monitors?.[domain] || [];
@@ -726,8 +819,11 @@ function renderSettingsDomains() {
     const certificateNote = sections.domain_certificates ? `${certificate.check_public ? 'Public certificate' : ''}${certificate.check_public && certificate.check_origin ? ' + ' : ''}${certificate.check_origin ? `Origin certificate (${certificate.origin_ip})` : ''}` : 'Certificate checks off';
     const enabledCount = Object.values(sections).filter(Boolean).length;
     const dnsNote = dnsMonitoringEnabled ? `${dnsMonitors.length} DNS record monitor${dnsMonitors.length === 1 ? '' : 's'}` : `DNS monitoring off${dnsMonitors.length ? ` (${dnsMonitors.length} saved)` : ''}`;
-    return `<div class="editable-row"><div><strong>${esc(domain)}</strong><span>${enabledCount} of 6 scored sections enabled · ${esc(mailNote)} · ${esc(certificateNote)} · ${selectors.length} DKIM selector${selectors.length === 1 ? '' : 's'} · ${endpoints.length} additional TLS endpoint${endpoints.length === 1 ? '' : 's'} · ${esc(dnsNote)}${esc(exceptionNote)}</span></div><div class="row-actions"><button class="symbol-button" type="button" data-edit-domain="${index}" aria-label="Edit ${esc(domain)}" title="Edit domain">✎</button><button class="symbol-button danger-symbol" type="button" data-remove-domain="${index}" aria-label="Remove ${esc(domain)}" title="Remove domain">−</button></div></div>`;
-  }).join('') : '<div class="empty-list"><p>No domains are configured.</p><button type="button" data-add-domain>Add a domain</button></div>';
+    return { group, markup: `<div class="editable-row"><div><strong>${esc(domain)}</strong><span>${enabledCount} of 6 scored sections enabled · ${esc(mailNote)} · ${esc(certificateNote)} · ${selectors.length} DKIM selector${selectors.length === 1 ? '' : 's'} · ${endpoints.length} additional TLS endpoint${endpoints.length === 1 ? '' : 's'} · ${esc(dnsNote)}${esc(exceptionNote)}</span></div><div class="row-actions"><button class="symbol-button" type="button" data-edit-domain="${index}" aria-label="Edit ${esc(domain)}" title="Edit domain">✎</button><button class="symbol-button danger-symbol" type="button" data-remove-domain="${index}" aria-label="Remove ${esc(domain)}" title="Remove domain">−</button></div></div>` };
+  }).filter(Boolean);
+  $('#settings-domain-list').innerHTML = [...groupRows(rows, row => row.group)].map(([id, entries]) =>
+    `${!filter.value ? `<h3 class="group-heading">${esc(groups.find(group => group.id === id)?.name || 'Ungrouped')}</h3>` : ''}${entries.map(row => row.markup).join('')}`
+  ).join('') || '<p>No monitored domains in this view.</p>';
 }
 
 function renderSecretsKeySettings(settings = state.settings) {
@@ -926,6 +1022,7 @@ function openDomainEditor(index = null) {
   };
   $('#domain-editor-title').textContent = index === null ? 'Add domain' : 'Edit domain';
   $('#domain-name').value = domain;
+  fillGroupSelect($('#domain-group'), state.settings.groups || [], 'Ungrouped', state.settings.domain_groups?.[domain] || '');
   $('#smtp-hosting-type').value = smtpProfile.hosting_type || 'auto';
   $('#smtp-provider').value = smtpProfile.provider || 'auto';
   $('#smtp-expected-host').value = smtpProfile.expected_hostname || '';
@@ -1148,6 +1245,9 @@ function saveDomain(event) {
     if (state.settings.dns_monitoring_enabled) delete state.settings.dns_monitoring_enabled[oldDomain];
     if (state.settings.dns_monitors) delete state.settings.dns_monitors[oldDomain];
   }
+  state.settings.domain_groups ||= {};
+  delete state.settings.domain_groups[oldDomain];
+  if ($('#domain-group').value) state.settings.domain_groups[domain] = $('#domain-group').value;
   state.settings.dkim_selectors[domain] = clone(state.editor.selectors);
   state.settings.tls_endpoints[domain] = clone(state.editor.endpoints);
   state.settings.certificate_checks ||= {};
@@ -1347,7 +1447,10 @@ $('#registration-renewals').onclick = event => {
   if (!edit) return;
   const row = state.renewals.rows.find(item => item.domain === edit.dataset.renewalEdit);
   const form = $('#renewal-editor-form');
-  for (const field of ['domain', 'owner', 'registrar_account', 'auto_renew', 'fee', 'currency']) form.elements.namedItem(field).value = row[field];
+  for (const field of ['domain', 'owner', 'registrar_account', 'auto_renew', 'fee', 'currency']) form.elements.namedItem(field).value = row[`${field}_override`] ?? row[field];
+  for (const field of ['owner', 'registrar_account']) {
+    form.elements.namedItem(field).placeholder = row[field] && !row[`${field}_override`] ? row[field] : '';
+  }
   $('#renewal-editor-title').textContent = `Edit renewal for ${row.domain}`;
   $('#renewal-editor-message').textContent = '';
   $('#renewal-editor').showModal();
@@ -1562,6 +1665,37 @@ $('#secrets-key-dialog').addEventListener('cancel', event => {
   event.preventDefault();
   $('#copy-secrets-key-status').textContent = 'Save the key, then choose “I saved it securely.”';
 });
+$('#dashboard-group').onchange = renderDashboard;
+$('#settings-group').onchange = renderSettingsDomains;
+$('#add-group').onclick = () => openGroupEditor();
+$('#group-cancel').onclick = () => $('#group-dialog').close();
+$('#settings-group-list').onclick = event => {
+  const button = event.target.closest('[data-edit-group], [data-remove-group]');
+  if (!button) return;
+  const group = state.settings.groups.find(item => item.id === (button.dataset.editGroup || button.dataset.removeGroup));
+  if (button.dataset.editGroup) return openGroupEditor(group);
+  if (!window.confirm(`Remove ${group.name}? Its domains will become ungrouped.`)) return;
+  state.settings.groups = state.settings.groups.filter(item => item !== group);
+  for (const [domain, id] of Object.entries(state.settings.domain_groups || {})) {
+    if (id === group.id) delete state.settings.domain_groups[domain];
+  }
+  applyGroupChanges();
+};
+$('#group-form').onsubmit = event => {
+  event.preventDefault();
+  const group = Object.fromEntries([...new FormData(event.currentTarget)].map(([key, value]) => [key, value.trim()]));
+  const groups = state.settings.groups ||= [];
+  if (!group.name || groups.some(item => item.id !== editingGroupId && item.name.toLowerCase() === group.name.toLowerCase())) {
+    $('#group-message').textContent = 'Enter a unique group name.';
+    return;
+  }
+  group.id = editingGroupId || Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+  const index = groups.findIndex(item => item.id === group.id);
+  if (index === -1) groups.push(group);
+  else groups[index] = group;
+  $('#group-dialog').close();
+  applyGroupChanges();
+};
 $('#add-domain').onclick = () => openDomainEditor();
 $('#selector-add').onclick = addSelector;
 $('#endpoint-add').onclick = addEndpoint;
@@ -1679,6 +1813,7 @@ document.onclick = async event => {
   if (removeDomain) {
     const index = Number(removeDomain.dataset.removeDomain);
     const removed = state.settings.monitored_domains.splice(index, 1)[0];
+    if (state.settings.domain_groups) delete state.settings.domain_groups[removed];
     delete state.settings.dkim_selectors[removed];
     delete state.settings.tls_endpoints[removed];
     if (state.settings.smtp_profiles) delete state.settings.smtp_profiles[removed];

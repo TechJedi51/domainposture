@@ -261,3 +261,19 @@ html[data-theme="light"] .certificate-days{opacity:.09}
 #renewal-editor-form{padding:20px}
 #renewal-editor-form .option-grid{display:grid;gap:12px}
 .evidence-heading{display:flex;gap:12px;align-items:center;justify-content:space-between}
+
+.group-filter{max-width:20rem;margin:12px 0}
+.group-form{display:grid;gap:14px;padding:20px}
+.group-heading,.domain-menu-heading{padding:8px 12px;color:var(--muted)}
+.renewal-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:16px;margin-bottom:18px}
+.renewal-cards .renewal-options{margin:0;min-height:0;padding:16px}
+.renewal-tools .field{margin:0}
+.renewal-group-heading th,.registered-domain-heading th{text-align:left;background:var(--panel)}
+.registered-domain-heading th{font-weight:500;color:var(--muted)}
+.registry-legend{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:16px 0}
+.registry-legend span{display:inline-flex;align-items:center;gap:5px}
+.renewal-status-icon{position:relative;display:inline-flex;vertical-align:middle;margin:2px}
+.renewal-tooltip{display:none;position:absolute;z-index:2;top:100%;left:0;width:max-content;max-width:14rem;white-space:normal;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text)}
+.renewal-status-icon:hover .renewal-tooltip,.renewal-status-icon:focus .renewal-tooltip{display:block}
+
+.renewal-search{min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text)}

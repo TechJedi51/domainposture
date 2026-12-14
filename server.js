@@ -424,9 +424,25 @@ function normalizeSettings(input = {}) {
   const dnsMonitors = normalizeDnsMonitors(input.dns_monitors, domains);
   const dnsMonitoringEnabled = normalizeDnsMonitoringEnabled(input.dns_monitoring_enabled, domains);
   for (const domain of domains) if (dnsMonitoringEnabled[domain] && !dnsMonitors[domain].length) throw new Error(`Add at least one DNS record to monitor for ${domain}, or switch off DNS change monitoring`);
+  const groups = [];
+  const groupIds = new Set();
+  const groupNames = new Set();
+  for (const group of Array.isArray(input.groups) ? input.groups : []) {
+    const { id } = group;
+    const name = String(group.name ?? '').trim();
+    if (typeof id !== 'string' || !/^[a-z0-9-]{1,64}$/.test(id) || groupIds.has(id)) throw new Error('Invalid or duplicate group ID.');
+    if (!name || name.length > 80 || groupNames.has(name.toLowerCase())) throw new Error('Use unique group names of 1 to 80 characters.');
+    groupIds.add(id);
+    groupNames.add(name.toLowerCase());
+    const { owner, registrar_account } = normalizeRenewal(group);
+    groups.push({ id, name, owner, registrar_account });
+  }
+  const domainGroups = Object.fromEntries(domains.filter(domain => groupIds.has(input.domain_groups?.[domain])).map(domain => [domain, input.domain_groups[domain]]));
   return {
     schema_version: 12,
     monitored_domains: domains,
+    groups,
+    domain_groups: domainGroups,
     renewal_metadata: Object.fromEntries(domains.filter(domain => input.renewal_metadata?.[domain]).map(domain => [domain, normalizeRenewal(input.renewal_metadata[domain])])),
     renewal_calendar_token: /^[a-f0-9]{64}$/.test(input.renewal_calendar_token || '') ? input.renewal_calendar_token : '',
     check_sections: checkSections,
@@ -1918,15 +1934,32 @@ function sameOriginRequest(req) {
   if (!origin) return true;
   try { return new URL(origin).host === req.headers.host; } catch (_) { return false; }
 }
+function dashboardStatus() {
+  const settings = getSettings();
+  return {
+    ...snapshot,
+    groups: settings.groups.map(({ id, name }) => ({ id, name })),
+    domain_groups: settings.domain_groups
+  };
+}
+
 function renewalPortfolio(settings = getSettings()) {
   const registrations = getOperationalState().registrations;
+  const groups = new Map(settings.groups.map(group => [group.id, group]));
   return {
     calendar_path: settings.renewal_calendar_token ? `/renewals/calendar/${settings.renewal_calendar_token}.ics` : '',
     rows: settings.monitored_domains.map(domain => {
       const cached = registrations[domain] || snapshot.registrations?.[domain];
+      const renewal = normalizeRenewal(settings.renewal_metadata[domain]);
+      const group = groups.get(settings.domain_groups[domain]);
       return {
         domain,
-        ...normalizeRenewal(settings.renewal_metadata[domain]),
+        group: group?.name || '',
+        ...renewal,
+        owner_override: renewal.owner,
+        registrar_account_override: renewal.registrar_account,
+        owner: renewal.owner || group?.owner || '',
+        registrar_account: renewal.registrar_account || group?.registrar_account || '',
         record: cached?.record || null,
         attempted_at: cached?.attempted_at || null,
         error: cached?.error || null
@@ -2009,7 +2042,7 @@ const server = http.createServer(async (req,res) => {
   const requestUrl = new URL(req.url, 'http://localhost');
   const pathname = requestUrl.pathname;
   if (pathname === '/healthz') return json(res, snapshot.error ? 503 : 200, { ok: !snapshot.error, version: APP_VERSION, uptime_seconds: Math.floor((Date.now()-startedAt)/1000) });
-  if (pathname === '/api/status' && req.method === 'GET') return json(res,200,snapshot);
+  if (pathname === '/api/status' && req.method === 'GET') return json(res, 200, dashboardStatus());
   if (pathname === '/api/system-status' && req.method === 'GET') { try { return json(res, 200, await systemStatus()); } catch (error) { return json(res, 500, { version: APP_VERSION, checked_at: new Date().toISOString(), status: 'critical', checks: [], error: error.message }); } }
   if (pathname === '/api/system-logs' && req.method === 'GET') return json(res, 200, diagnosticLog());
   if (pathname === '/api/service-logs' && req.method === 'GET') {
@@ -2029,7 +2062,8 @@ const server = http.createServer(async (req,res) => {
   if (pathname === '/api/refresh' && req.method === 'POST') {
     if (!sameOriginRequest(req)) return json(res, 403, { error: 'Cross-origin requests are not allowed.' });
     if (activeRefresh) await activeRefresh;
-    return json(res, 202, await refresh({ forceCertificates: true }));
+    await refresh({ forceCertificates: true });
+    return json(res, 202, dashboardStatus());
   }
   const domainCheckMatch = pathname.match(/^\/api\/domains\/([^/]+)\/check$/);
   if (domainCheckMatch && req.method === 'POST') {
@@ -2040,7 +2074,8 @@ const server = http.createServer(async (req,res) => {
     try { if (process.env.DEMO_MODE !== 'true' && !getSettings().monitored_domains.includes(domain)) return json(res, 404, { error: 'The requested domain is not monitored.' }); }
     catch (error) { return json(res, 500, { error: error.message }); }
     if (activeRefresh) await activeRefresh;
-    return json(res, 202, await refresh({ domain, forceCertificates: true }));
+    await refresh({ domain, forceCertificates: true });
+    return json(res, 202, dashboardStatus());
   }
   const calendarMatch = /^\/renewals\/calendar\/([a-f0-9]{64})\.ics$/.exec(pathname);
   if (calendarMatch && req.method === 'GET') {
@@ -2057,7 +2092,7 @@ const server = http.createServer(async (req,res) => {
       const rows = renewalPortfolio().rows.filter(row =>
         [row.domain, row.owner, row.registrar_account].some(value => value.toLowerCase().includes(filter))
       );
-      const csv = exportRenewalCsv(rows);
+      const csv = exportRenewalCsv(rows.map(row => ({ ...row, owner: row.owner_override, registrar_account: row.registrar_account_override })));
       res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="domainposture-renewals.csv"', 'cache-control': 'no-store' });
       return res.end(csv);
     } catch (_) { return json(res, 500, { error: 'Unable to export renewals.' }); }

@@ -45,6 +45,7 @@
       <div><small>Organization overview</small><h1>Domain Health Dashboard</h1><p>One view of email authentication, certificate posture, and every issue that needs attention.</p></div>
       <div id="master-score" class="score master-score"></div>
     </section>
+    <label class="field group-filter">Group<select id="dashboard-group"></select></label>
     <section class="overview-section">
       <div class="heading"><div><small>Domain scores</small><h2>Posture by domain</h2></div><p>Select a domain for its full control matrix.</p></div>
       <div id="domain-scores" class="domain-scores"></div>
@@ -78,37 +79,44 @@
       <h1>Renewals</h1>
       <p>Review published registration expiration dates and the certificates currently presented by monitored services.</p>
     </section>
-    <section class="overview-section">
-      <div class="heading"><div><h2>Domain registrations</h2></div></div>
-      <div class="renewal-tools">
-        <label class="field">Filter domains or owners<input id="renewal-filter" type="search"></label>
-        <label class="field">Forecast window<select id="renewal-window"><option value="30">Next 30 days</option><option value="60">Next 60 days</option><option value="90">Next 90 days</option></select></label>
-        <a id="renewal-export" class="primary-link" href="/api/renewals.csv" download>Export CSV</a>
-      </div>
-      <details class="renewal-options">
-        <summary>Import domains from CSV</summary>
+    <div class="renewal-cards">
+      <article class="card renewal-options">
+        <h2>Import domains from CSV</h2>
         <p>Use the <code>domain</code> column and optional columns <code>owner</code>, <code>registrar_account</code>, <code>auto_renew</code>, <code>fee</code>, and <code>currency</code>. Auto-renew values are <code>enabled</code>, <code>disabled</code>, and <code>unknown</code>. Included columns update existing domains. A blank field clears its value.</p>
         <form id="renewal-import" class="renewal-tools">
           <label class="field">CSV file<input type="file" id="renewal-file" accept=".csv,text/csv" required></label>
           <button type="submit">Import CSV</button>
         </form>
-      </details>
-      <details class="renewal-options">
-        <summary>Subscribe to renewal dates</summary>
+      </article>
+      <article class="card renewal-options">
+        <h2>Subscribe to renewal dates</h2>
         <p>The calendar includes registration and certificate expiration dates. Anyone with the subscription URL can view the dates and hostnames.</p>
-        <div class="renewal-tools">
+        <div class="renewal-tools settings-button-row">
           <button id="renewal-calendar-generate" type="button">Create calendar link</button>
           <button id="renewal-calendar-disable" type="button" class="secondary" hidden>Disable link</button>
           <button id="renewal-calendar-copy" type="button" class="secondary" hidden>Copy calendar URL</button>
-          <a id="renewal-calendar-link" class="primary-link" hidden>Open calendar subscription</a>
+          <button id="renewal-calendar-link" type="button" class="secondary" hidden>Open calendar subscription</button>
         </div>
         <input id="renewal-calendar-url" aria-label="Calendar subscription URL" type="url" readonly hidden>
-      </details>
-      <p id="renewal-message" role="status"></p>
+      </article>
+    </div>
+    <div class="section-tabs" role="tablist" aria-label="Renewal sections">
+      <button id="renewal-tab-domains" type="button" role="tab" aria-selected="true" aria-controls="renewal-panel-domains">Domains</button>
+      <button id="renewal-tab-tls" type="button" role="tab" aria-selected="false" aria-controls="renewal-panel-tls" tabindex="-1">TLS Certificates</button>
+    </div>
+    <p id="renewal-message" role="status"></p>
+    <section id="renewal-panel-domains" class="overview-section" role="tabpanel" aria-labelledby="renewal-tab-domains">
+      <h2>Domain registrations</h2>
+      <div class="renewal-tools settings-button-row">
+        <label class="field">Filter domains or owners<input id="renewal-filter" type="search" class="renewal-search"></label>
+        <label class="field">Forecast window<select id="renewal-window"><option value="30">Next 30 days</option><option value="60">Next 60 days</option><option value="90">Next 90 days</option></select></label>
+        <button id="renewal-export" type="button">Export CSV</button>
+      </div>
       <div id="renewal-forecast" class="renewal-forecast" aria-live="polite"></div>
       <div id="registration-renewals" class="renewals-table"></div>
+      <div id="registry-legend" class="registry-legend"></div>
     </section>
-    <section class="overview-section">
+    <section id="renewal-panel-tls" class="overview-section" role="tabpanel" aria-labelledby="renewal-tab-tls" hidden>
       <h2>TLS certificates</h2>
       <div id="certificate-renewals" class="renewals-table"></div>
     </section>
@@ -162,6 +170,7 @@
     <form id="settings-form" class="settings-form">
       <div class="settings-tabs section-tabs" role="tablist" aria-label="Settings sections">
         <button id="settings-tab-domains" role="tab" type="button" aria-selected="true" aria-controls="settings-panel-domains" data-settings-tab="domains"><span class="settings-tab-icon domains-icon" aria-hidden="true"></span><span>Domains</span></button>
+        <button id="settings-tab-groups" role="tab" type="button" aria-selected="false" aria-controls="settings-panel-groups" tabindex="-1">Groups</button>
         <button id="settings-tab-appearance" role="tab" type="button" aria-selected="false" aria-controls="settings-panel-appearance" data-settings-tab="appearance" tabindex="-1"><span class="settings-tab-icon appearance-icon" aria-hidden="true"></span><span>Appearance</span></button>
         <button id="settings-tab-opensearch" role="tab" type="button" aria-selected="false" aria-controls="settings-panel-opensearch" data-settings-tab="opensearch" tabindex="-1"><span class="settings-tab-icon opensearch-icon" aria-hidden="true"></span><span>OpenSearch</span></button>
         <button id="settings-tab-parsedmarc" role="tab" type="button" aria-selected="false" aria-controls="settings-panel-parsedmarc" data-settings-tab="parsedmarc" tabindex="-1"><span class="settings-tab-icon parsedmarc-icon" aria-hidden="true"></span><span>Parsedmarc</span></button>
@@ -171,10 +180,17 @@
       <section id="settings-panel-domains" class="settings-tab-panel" role="tabpanel" aria-labelledby="settings-tab-domains">
         <div class="settings-panel domains-panel">
           <div class="panel-heading"><div><h2>Monitored domains</h2><p>Add each domain used in a From address. Select edit to choose which review sections run and contribute to its score.</p></div><button class="symbol-button add-symbol" id="add-domain" type="button" aria-label="Add domain" title="Add domain">＋</button></div>
+          <label class="field group-filter">Group<select id="settings-group"></select></label>
           <div id="settings-domain-list" class="editable-list"></div>
         </div>
       </section>
 
+      <section id="settings-panel-groups" class="settings-tab-panel" role="tabpanel" aria-labelledby="settings-tab-groups" hidden>
+        <div class="settings-panel domains-panel">
+          <div class="panel-heading"><div><h2>Groups</h2><p>Organize monitored domains and set renewal defaults.</p></div><button id="add-group" class="symbol-button add-symbol" type="button" aria-label="Add group" title="Add group">＋</button></div>
+          <div id="settings-group-list" class="editable-list"></div>
+        </div>
+      </section>
       <section id="settings-panel-appearance" class="settings-tab-panel" role="tabpanel" aria-labelledby="settings-tab-appearance" hidden>
         <div class="settings-panel preferences-panel">
           <div><h2>Appearance</h2><p>System follows this device’s appearance setting.</p></div>
@@ -464,13 +480,23 @@
     </div>
   </main>
 
+  <dialog id="group-dialog" class="editor-dialog" aria-labelledby="group-editor-title">
+    <form id="group-form" class="group-form">
+      <h2 id="group-editor-title">Add group</h2>
+      <label class="field">Group name<input name="name" maxlength="80" required></label>
+      <label class="field">Default owner<input name="owner" maxlength="120"></label>
+      <label class="field">Default registrar account<input name="registrar_account" maxlength="120"></label>
+      <p id="group-message" role="status"></p>
+      <div class="dialog-actions"><button id="group-cancel" type="button" class="secondary">Cancel</button><button type="submit">Apply group</button></div>
+    </form>
+  </dialog>
   <dialog id="renewal-editor" class="editor-dialog" aria-labelledby="renewal-editor-title">
     <form id="renewal-editor-form">
       <h2 id="renewal-editor-title">Edit renewal</h2>
       <input type="hidden" name="domain">
       <div class="option-grid">
-        <label class="field">Client or renewal owner<input name="owner" maxlength="120"></label>
-        <label class="field">Registrar account label<input name="registrar_account" maxlength="120"></label>
+        <label class="field">Owner <small>Leave blank to use the group default.</small><input name="owner" maxlength="120"></label>
+        <label class="field">Registrar account <small>Leave blank to use the group default.</small><input name="registrar_account" maxlength="120"></label>
         <label class="field">Auto-renew<select name="auto_renew"><option value="unknown">Unknown</option><option value="enabled">Enabled</option><option value="disabled">Disabled</option></select></label>
         <label class="field">Renewal fee<input name="fee" type="number" min="0" max="99999999.99" step="0.01"></label>
         <label class="field">Currency code<input name="currency" placeholder="USD" maxlength="3" pattern="[A-Za-z]{3}"></label>
@@ -512,6 +538,7 @@
       <button class="close domain-cancel" type="button" aria-label="Close">×</button>
       <div class="editor-heading"><small>Domain configuration</small><h2 id="domain-editor-title">Add domain</h2></div>
       <div class="field"><label for="domain-name">Domain name</label><input id="domain-name" type="text" placeholder="example.com" autocomplete="off" required></div>
+      <label class="field">Group<select id="domain-group"></select></label>
       <section class="editor-section">
         <div><h3>Domain certificates</h3><p>Monitor the public certificate resolved through DNS and, optionally, a different certificate served directly by an origin IP.</p></div>
         <label class="toggle section-toggle"><input id="section-domain-certificates" type="checkbox"><span>Enable domain certificate checks</span></label>
