@@ -779,16 +779,19 @@ function updateSettingsVisibility() {
   $('#smtp-tls-folder').textContent = `${archive}/SMTP-TLS`;
 }
 
-function selectSettingsTab(name, focus = false) {
-  const tabs = [...document.querySelectorAll('[data-settings-tab]')];
-  const selected = tabs.find(tab => tab.dataset.settingsTab === name) || tabs[0];
+function selectTab(selected, focus = false) {
+  const tabs = selected.closest('[role="tablist"]').querySelectorAll('[role="tab"]');
   tabs.forEach(tab => {
     const active = tab === selected;
     tab.setAttribute('aria-selected', String(active));
     tab.tabIndex = active ? 0 : -1;
-    $(`#settings-panel-${tab.dataset.settingsTab}`).hidden = !active;
+    document.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
   });
   if (focus) selected.focus();
+}
+
+function selectSettingsTab(name) {
+  selectTab(document.getElementById(`settings-tab-${name}`) || $('#settings-tab-domains'));
 }
 
 function renderEditorLists() {
@@ -1440,17 +1443,18 @@ $('#refresh-service-log').onclick = loadServiceLogs;
 $('#pm-delete').onchange = event => {
   ['#pm-delete-aggregate', '#pm-delete-failure', '#pm-delete-smtp-tls', '#pm-delete-invalid'].forEach(selector => { $(selector).checked = event.target.checked; });
 };
-document.querySelectorAll('[data-settings-tab]').forEach(tab => {
-  tab.onclick = () => selectSettingsTab(tab.dataset.settingsTab);
+document.querySelectorAll('.section-tabs [role="tab"]').forEach(tab => {
+  tab.onclick = () => selectTab(tab);
   tab.onkeydown = event => {
-    const tabs = [...document.querySelectorAll('[data-settings-tab]')];
+    const tablist = tab.closest('[role="tablist"]');
+    const tabs = [...tablist.querySelectorAll('[role="tab"]')];
     const current = tabs.indexOf(tab);
     let next = null;
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (current + 1) % tabs.length;
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (current - 1 + tabs.length) % tabs.length;
+    if (event.key === 'ArrowRight' || (tablist.classList.contains('settings-tabs') && event.key === 'ArrowDown')) next = (current + 1) % tabs.length;
+    if (event.key === 'ArrowLeft' || (tablist.classList.contains('settings-tabs') && event.key === 'ArrowUp')) next = (current - 1 + tabs.length) % tabs.length;
     if (event.key === 'Home') next = 0;
     if (event.key === 'End') next = tabs.length - 1;
-    if (next !== null) { event.preventDefault(); selectSettingsTab(tabs[next].dataset.settingsTab, true); }
+    if (next !== null) { event.preventDefault(); selectTab(tabs[next], true); }
   };
 });
 themeQuery.addEventListener?.('change', () => { if ((localStorage.getItem('domainposture-theme') || localStorage.getItem('mailposture-theme') || 'system') === 'system') setTheme('system', false); });
