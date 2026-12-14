@@ -10,7 +10,7 @@ const crypto = require('crypto');
 const applicationBackups = require('./backup');
 const { version: PACKAGE_VERSION } = require('./package.json');
 const { smtpDiagnostics, evaluateSmtpEvidence, smtpResult, smtpBannerHostname, smtpCapabilities, validHostname: validSmtpHostname, timingTest: smtpTimingTest, resolveSmtpProfile, smtpProfile } = require('./smtp');
-const { spfCheck, tlsRptCheck, reputationCheck, validateTlsRptRecord, reverseIp } = require('./dns-security');
+const { dnsMissing, spfCheck, tlsRptCheck, reputationCheck, validateTlsRptRecord, reverseIp } = require('./dns-security');
 const dnsTools = require('./dns-tools');
 const sslMonitor = require('./ssl-monitor');
 const { normalizeRenewal, parseRenewalCsv, exportRenewalCsv, renewalCalendar } = require('./renewals');
@@ -1185,6 +1185,10 @@ function tags(record) {
 async function txt(name, resolver = dns) { return (await resolver.resolveTxt(name)).map(parts => parts.join('')); }
 function protocol(records, prefix) { return records.filter(v => v.trim().toLowerCase().startsWith(prefix.toLowerCase())); }
 
+function dnsUnavailable(id, label, error, evidence = {}) {
+  return result(id, label, 'warning', 'DNS lookup unavailable', error.message, 'Retry the lookup and verify the configured DNS resolver.', { ...evidence, dns_lookup_unavailable: true, dns_error: error.code });
+}
+
 async function dmarc(domain, resolver) {
   try {
     const found = protocol(await txt(`_dmarc.${domain}`, resolver), 'v=DMARC1');
@@ -1197,7 +1201,10 @@ async function dmarc(domain, resolver) {
     const status = !policy ? 'critical' : issues.length ? 'warning' : 'healthy';
     const policyLabel = policy ? `${policy.charAt(0).toUpperCase()}${policy.slice(1)}` : 'Incomplete';
     return result('dmarc', 'DMARC', status, `${policyLabel} · ${pct}%`, issues.join(' ') || 'Enforcement and aggregate reporting are configured.', status === 'healthy' ? 'Keep reviewing legitimate sources and failures.' : 'Align every legitimate sender, then move toward p=reject; pct=100.', { record: found[0], tags: parsed });
-  } catch (error) { return result('dmarc', 'DMARC', 'critical', 'No DMARC policy', error.message, 'Publish exactly one DMARC1 TXT record.'); }
+  } catch (error) {
+    if (!dnsMissing(error)) return dnsUnavailable('dmarc', 'DMARC', error);
+    return result('dmarc', 'DMARC', 'critical', 'No DMARC policy', error.message, 'Publish exactly one DMARC1 TXT record.');
+  }
 }
 
 function get(url, maxBytes = 1048576) {
@@ -1232,7 +1239,8 @@ async function mtaSts(domain, resolver = dns) {
     if (policy.mode !== 'enforce') return result('mta_sts', 'MTA-STS', 'warning', `${policy.mode} mode`, 'Authenticated TLS is not yet required.', 'Review TLS reports, change to enforce, and rotate the DNS id.', evidence);
     return result('mta_sts', 'MTA-STS', 'healthy', 'Enforced', `${mx.length} MX host(s) covered.`, 'Rotate the DNS id whenever the policy changes.', evidence);
   } catch (error) {
-    if (!evidence.raw_dns && ['ENOTFOUND', 'ENODATA', 'EAI_NONAME'].includes(error.code)) return result('mta_sts', 'MTA-STS', 'critical', 'Not configured', 'No STSv1 DNS signal is published.', 'Publish the DNS signal and a valid HTTPS policy, or ignore an intentionally absent MTA-STS configuration in the domain settings.', { raw_dns: [], dns: [] });
+    if (!evidence.raw_dns && dnsMissing(error)) return result('mta_sts', 'MTA-STS', 'critical', 'Not configured', 'No STSv1 DNS signal is published.', 'Publish the DNS signal and a valid HTTPS policy, or ignore an intentionally absent MTA-STS configuration in the domain settings.', { raw_dns: [], dns: [] });
+    if (!evidence.raw_dns || (evidence.http_status === 200 && !evidence.domain_mx && !dnsMissing(error))) return dnsUnavailable('mta_sts', 'MTA-STS', error, evidence);
     return result('mta_sts', 'MTA-STS', 'critical', 'Check failed', error.message, 'Verify DNS, HTTPS, and the policy endpoint.', evidence);
   }
 }
@@ -1244,13 +1252,17 @@ async function bimi(domain, dmarcResult, configuredException = null, options = {
   const noLogoException = configuredException?.no_logo || null;
   const ignoredNoLogo = activeBimiException(noLogoException);
   const ignoredResult = detail => result('bimi', 'BIMI', 'ignored', 'No logo · Ignored', `${detail} This review item is ignored ${ignoredNoLogo.label}.`, 'No action is required while this exception remains active. Edit the domain to change or remove it.', { ignored: true, ignore_reason: 'no_logo', ignore_mode: ignoredNoLogo.mode, ignored_until: ignoredNoLogo.expires_at || null, original_status: 'warning' });
+  let dnsResolved = false;
   try {
-    const found = protocol(await resolveTxt(`default._bimi.${domain}`), 'v=BIMI1');
+    const records = await resolveTxt(`default._bimi.${domain}`);
+    dnsResolved = true;
+    const found = protocol(records, 'v=BIMI1');
     if (found.length !== 1) {
       if (!found.length && ignoredNoLogo.active) return ignoredResult('No BIMI1 record or logo is published.');
       return result('bimi', 'BIMI', found.length ? 'critical' : 'warning', found.length ? 'Multiple records' : 'Not configured', 'Expected exactly one BIMI1 record.', 'Publish exactly one BIMI record after DMARC enforcement and a compliant logo are ready.');
     }
     const parsed = tags(found[0]); const dm = dmarcResult.evidence.tags || {}; const enforced = ['quarantine', 'reject'].includes((dm.p || '').toLowerCase()) && Number(dm.pct || 100) === 100;
+    if (dmarcResult.evidence.dns_lookup_unavailable) return result('bimi', 'BIMI', 'warning', 'DMARC lookup unavailable', 'BIMI enforcement prerequisites could not be verified.', 'Retry the DMARC lookup and verify the configured DNS resolver.', { record: found[0] });
     if (!enforced) return result('bimi', 'BIMI', 'critical', 'DMARC prerequisite not met', 'BIMI requires enforcement applied to all mail.', 'Enforce DMARC before troubleshooting BIMI.', { record: found[0] });
     if (!parsed.l) {
       if (ignoredNoLogo.active) return ignoredResult('The BIMI record does not publish a logo URL.');
@@ -1265,7 +1277,9 @@ async function bimi(domain, dmarcResult, configuredException = null, options = {
     if (ignored.active) return result('bimi', 'BIMI', 'ignored', 'Self-asserted logo · Ignored', `No VMC/CMC evidence URL is published. This review item is ignored ${ignored.label}.`, 'No action is required while this exception remains active. Edit the domain to change or remove it.', { record: found[0], tags: parsed, logo_available: true, ignored: true, ignore_mode: ignored.mode, ignored_until: ignored.expires_at || null, original_status: 'warning' });
     return result('bimi', 'BIMI', 'warning', 'Self-asserted logo', 'No VMC/CMC evidence URL is published.', 'Consider a VMC or CMC for broader support, or ignore this review item in the domain settings.', { record: found[0], tags: parsed, logo_available: true });
   } catch (error) {
-    if (ignoredNoLogo.active && ['ENOTFOUND', 'ENODATA', 'EAI_NONAME'].includes(error.code)) return ignoredResult('No BIMI1 record or logo is published.');
+    if (dnsResolved) return result('bimi', 'BIMI', 'warning', 'Logo unavailable', error.message, 'Retry the BIMI logo fetch and verify its HTTPS endpoint.');
+    if (!dnsMissing(error)) return dnsUnavailable('bimi', 'BIMI', error);
+    if (ignoredNoLogo.active) return ignoredResult('No BIMI1 record or logo is published.');
     return result('bimi', 'BIMI', 'warning', 'Not configured', error.message, 'Publish BIMI after DMARC enforcement is ready, or ignore an intentionally absent logo in domain settings.');
   }
 }
@@ -1325,17 +1339,23 @@ async function dkim(domain, selectors, mailProfile = {}, resolver) {
       const parsed = tags(found[0]); if (!parsed.p) { keys.push({ selector, status: 'critical', issue: 'key missing or revoked' }); continue; }
       let bits = null; try { const pem = `-----BEGIN PUBLIC KEY-----\n${parsed.p.match(/.{1,64}/g).join('\n')}\n-----END PUBLIC KEY-----`; bits = crypto.createPublicKey(pem).asymmetricKeyDetails?.modulusLength || null; } catch (_) {}
       keys.push({ selector, bits, status: bits && bits < 1024 ? 'critical' : bits && bits < 2048 ? 'warning' : 'healthy', issue: bits && bits < 2048 ? `${bits}-bit RSA key` : null });
-    } catch (error) { keys.push({ selector, status: 'critical', issue: 'record missing' }); }
+    } catch (error) {
+      if (dnsMissing(error)) keys.push({ selector, status: 'critical', issue: 'record missing' });
+      else keys.push({ selector, status: 'warning', issue: 'DNS lookup unavailable', dns_error: error.code });
+    }
   }
   const bad = keys.filter(v => v.status !== 'healthy'); const status = keys.some(v => v.status === 'critical') ? 'critical' : bad.length ? 'warning' : 'healthy';
   const providerManagedWeakKey = mailProfile.hosting_type === 'managed' && bad.length > 0 && bad.every(key => key.status === 'warning' && key.bits >= 1024);
+  const unavailable = keys.filter(key => key.issue === 'DNS lookup unavailable');
   const action = status === 'healthy'
     ? 'Retire old selectors only after mail has aged out.'
     : providerManagedWeakKey
       ? `Ask ${mailProfile.provider_label || 'the mail provider'} whether it supports a 2048-bit or stronger DKIM key. Keep the provider-issued record until a replacement is supplied.`
       : 'Replace missing, revoked, or weak keys.';
   const detail = bad.map(v => `${v.selector}: ${v.issue}`).join('; ') || 'Every configured selector publishes a usable key.';
-  return result('dkim', 'DKIM', status, `${keys.length - bad.length}/${keys.length} selectors healthy`, providerManagedWeakKey ? `${detail}. The managed mail provider controls key rotation.` : detail, action, { selectors: keys, mail_profile: mailProfile, provider_managed_key: providerManagedWeakKey });
+  const summary = unavailable.length === keys.length ? 'DNS lookup unavailable' : `${keys.length - bad.length}/${keys.length} selectors healthy${unavailable.length ? ` · ${unavailable.length} unavailable` : ''}`;
+  const nextStep = unavailable.length ? `Retry unavailable lookups and verify the configured DNS resolver.${unavailable.length < bad.length ? ` ${action}` : ''}` : action;
+  return result('dkim', 'DKIM', status, summary, providerManagedWeakKey ? `${detail}. The managed mail provider controls key rotation.` : detail, nextStep, { selectors: keys, mail_profile: mailProfile, provider_managed_key: providerManagedWeakKey });
 }
 
 function osApiRequest(config, resource, method = 'GET', body = null) {

@@ -169,6 +169,7 @@ async function tlsRptCheck(domain, options = {}) {
   let allRecords;
   try { allRecords = (await withTimeout(resolver.resolveTxt(`_smtp._tls.${domain}`), Number(options.timeout_ms || 8000), `TLS-RPT lookup for ${domain}`)).map(parts => parts.join('')); }
   catch (error) {
+    if (!dnsMissing(error)) return result('tls_rpt', 'TLS reporting', 'warning', 'DNS lookup unavailable', error.message, 'Retry the TLS-RPT lookup and verify the configured DNS resolver.', { dns_error: error.code });
     return result('tls_rpt', 'TLS reporting', 'warning', 'Not configured', error.message, 'Publish one TLS-RPT TXT record with at least one mailto or HTTPS rua destination.', { records: [] });
   }
   const records = allRecords.filter(value => /^v=tlsrptv1(?:;|$)/i.test(value.trim()));
@@ -235,4 +236,4 @@ async function reputationCheck(domain, options = {}) {
   return result('reputation', 'IP and domain reputation', unavailable ? 'info' : 'healthy', unavailable ? 'No matches in available lists' : 'No blocklist matches', `${completed.length} of ${checks.length} DNS-blocklist checks completed${unavailable ? `; ${unavailable} could not be queried` : ''}. This is a limited screening, not a deliverability guarantee.`, unavailable ? 'Review unavailable providers and confirm important outbound sending IP addresses separately.' : 'Continue monitoring and confirm outbound sender addresses when they differ from receiving MX addresses.', evidence);
 }
 
-module.exports = { spfTerms, mechanismName, validateTlsRptRecord, reverseIp, queryBlocklist, spfCheck, tlsRptCheck, reputationCheck };
+module.exports = { dnsMissing, spfTerms, mechanismName, validateTlsRptRecord, reverseIp, queryBlocklist, spfCheck, tlsRptCheck, reputationCheck };
