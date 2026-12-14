@@ -136,18 +136,31 @@ function executeSslWatch(binary, args, options = {}) {
   });
 }
 
+function isDnsTimeout(error) {
+  return /\blookup [^\s]+(?: on [^\s]+)?:[^\n]*(?:i\/o timeout|timed out|context deadline exceeded)/i.test(error?.message || '');
+}
+
 async function runCertificateCheck(options = {}) {
   const checkedAt = options.checkedAt || new Date().toISOString();
   const normalizedOptions = { ...options, checkedAt };
   try {
     const args = sslWatchArguments(normalizedOptions);
-    const output = await (options.execute || executeSslWatch)(options.binary || SSL_WATCH_PATH, args, normalizedOptions);
-    let parsed;
-    try { parsed = JSON.parse(String(output || '')); }
-    catch (_) { throw new Error('ssl-watch returned invalid JSON.'); }
-    if (Array.isArray(parsed)) parsed = parsed[0];
-    if (parsed?.error) throw new Error(cleanText(parsed.error));
-    return normalizeResult(parsed, normalizedOptions);
+    const execute = options.execute || executeSslWatch;
+    const binary = options.binary || SSL_WATCH_PATH;
+    const attempt = async () => {
+      const output = await execute(binary, args, normalizedOptions);
+      let parsed;
+      try { parsed = JSON.parse(String(output || '')); }
+      catch (_) { throw new Error('ssl-watch returned invalid JSON.'); }
+      if (Array.isArray(parsed)) parsed = parsed[0];
+      if (parsed?.error) throw new Error(cleanText(parsed.error));
+      return normalizeResult(parsed, normalizedOptions);
+    };
+    try { return await attempt(); }
+    catch (error) {
+      if (!isDnsTimeout(error)) throw error;
+      return await attempt();
+    }
   } catch (error) {
     return failedResult(normalizedOptions, error, options.previous);
   }

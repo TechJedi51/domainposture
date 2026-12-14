@@ -13,6 +13,7 @@ const { smtpDiagnostics, evaluateSmtpEvidence, smtpResult, smtpBannerHostname, s
 const { spfCheck, tlsRptCheck, reputationCheck, validateTlsRptRecord, reverseIp } = require('./dns-security');
 const dnsTools = require('./dns-tools');
 const sslMonitor = require('./ssl-monitor');
+const { normalizeRenewal, parseRenewalCsv, exportRenewalCsv, renewalCalendar } = require('./renewals');
 const { checkRegistrations } = require('./registration-monitor');
 
 const PORT = Number(process.env.PORT || 8080);
@@ -426,6 +427,8 @@ function normalizeSettings(input = {}) {
   return {
     schema_version: 12,
     monitored_domains: domains,
+    renewal_metadata: Object.fromEntries(domains.filter(domain => input.renewal_metadata?.[domain]).map(domain => [domain, normalizeRenewal(input.renewal_metadata[domain])])),
+    renewal_calendar_token: /^[a-f0-9]{64}$/.test(input.renewal_calendar_token || '') ? input.renewal_calendar_token : '',
     check_sections: checkSections,
     dkim_selectors: selectors,
     tls_endpoints: endpoints,
@@ -672,8 +675,9 @@ function publicSettings(settings = getSettings()) {
   const secrets = readSecrets();
   const discord = discordWebhookConfiguration(secrets);
   const keyConfiguration = secretsKeyConfiguration();
+  const { renewal_calendar_token, ...visibleSettings } = settings;
   return {
-    ...settings,
+    ...visibleSettings,
     mailbox: { ...settings.mailbox, password: '', password_set: Boolean(secrets.imap_password) },
     notifications: { ...settings.notifications, discord_webhook_configured: Boolean(discord.url), discord_webhook_source: discord.source },
     backup_password: backupPasswordStatus(settings),
@@ -896,7 +900,12 @@ function getSettings() {
 }
 
 async function saveSettingsUnlocked(value) {
-  const settings = normalizeSettings(value);
+  const current = getSettings();
+  const settings = normalizeSettings({
+    ...value,
+    renewal_metadata: current.renewal_metadata,
+    renewal_calendar_token: current.renewal_calendar_token
+  });
   if (settings.backups.enabled) {
     try { await applicationBackups.readPassword(settings.backups.password_file || MANAGED_BACKUP_PASSWORD_FILE); }
     catch (_) { throw new Error('Create a backup password in General settings, or provide a readable external password file containing 20 to 1024 bytes.'); }
@@ -1254,7 +1263,7 @@ async function certificate(endpoint) {
     status,
     checked.days_remaining === null ? checked.status_label : `${checked.days_remaining} days remaining`,
     checked.error || `${endpoint.host}:${endpoint.port} presents a ${checked.chain_valid ? 'trusted' : 'failing'} certificate.`,
-    status === 'healthy' ? 'No action required.' : checked.error ? 'Check routing, TLS service availability, and the ssl-watch installation.' : 'Confirm renewal is scheduled and correct certificate trust or hostname problems.',
+    status === 'healthy' ? 'No action required.' : checked.error ? 'Verify the hostname resolves inside the DomainPosture container and that the configured port serves direct TLS. Check routing and ssl-watch if the problem persists.' : 'Confirm renewal is scheduled and correct certificate trust or hostname problems.',
     { ...checked, host: endpoint.host, port: endpoint.port }
   );
 }
@@ -1909,6 +1918,72 @@ function sameOriginRequest(req) {
   if (!origin) return true;
   try { return new URL(origin).host === req.headers.host; } catch (_) { return false; }
 }
+function renewalPortfolio(settings = getSettings()) {
+  const registrations = getOperationalState().registrations;
+  return {
+    calendar_path: settings.renewal_calendar_token ? `/renewals/calendar/${settings.renewal_calendar_token}.ics` : '',
+    rows: settings.monitored_domains.map(domain => {
+      const cached = registrations[domain] || snapshot.registrations?.[domain];
+      return {
+        domain,
+        ...normalizeRenewal(settings.renewal_metadata[domain]),
+        record: cached?.record || null,
+        attempted_at: cached?.attempted_at || null,
+        error: cached?.error || null
+      };
+    })
+  };
+}
+
+function updateRenewalPortfolio(body) {
+  return withPersistenceLock(async () => {
+    const current = getSettings();
+    const changes = { ...current, renewal_metadata: { ...current.renewal_metadata } };
+    const importing = Object.hasOwn(body, 'csv');
+    if (body.calendar === 'rotate' || body.calendar === 'disable') {
+      changes.renewal_calendar_token = body.calendar === 'rotate' ? crypto.randomBytes(32).toString('hex') : '';
+    } else {
+      const updates = importing ? parseRenewalCsv(body.csv) : [body];
+      const seen = new Set();
+      for (const update of updates) {
+        const domain = String(update.domain || '').trim().toLowerCase().replace(/\.$/, '');
+        if (!validDomain(domain)) throw new Error(`Invalid domain: ${domain || '(empty)'}.`);
+        if (seen.has(domain)) throw new Error(`Duplicate domain: ${domain}.`);
+        if (!importing && !current.monitored_domains.includes(domain)) throw new Error('This domain is no longer monitored.');
+        seen.add(domain);
+        // CSV imports add domains without replacing their existing check settings.
+        changes.renewal_metadata[domain] = normalizeRenewal({ ...changes.renewal_metadata[domain], ...update });
+      }
+      if (importing) changes.monitored_domains = [...new Set([...current.monitored_domains, ...seen])];
+    }
+    const settings = normalizeSettings(changes);
+    await atomicWrite(SETTINGS_PATH, `${JSON.stringify(settings, null, 2)}\n`);
+    runtimeSettings = settings;
+    return { portfolio: renewalPortfolio(settings), refresh: importing && settings.monitored_domains.length !== current.monitored_domains.length };
+  });
+}
+
+function serveRenewalCalendar(res, requestedToken) {
+  const settings = getSettings();
+  const token = settings.renewal_calendar_token;
+  if (!token || !crypto.timingSafeEqual(Buffer.from(token), Buffer.from(requestedToken))) return json(res, 404, { error: 'Calendar unavailable.' });
+  const events = renewalPortfolio(settings).rows.map(({ domain, record }) => {
+    const registered = record?.domain || domain;
+    return { id: `registration:${registered}`, title: `Domain registration · ${registered}`, expires: record?.expires_at };
+  });
+  for (const domain of snapshot.domains) {
+    if (!settings.monitored_domains.includes(domain.domain)) continue;
+    const certificates = domain.checks.find(check => check.id === 'ssl_certificates')?.evidence?.checks || [];
+    const endpoints = domain.checks.filter(check => check.evidence?.check_type === 'endpoint').map(check => check.evidence);
+    for (const certificate of [...certificates, ...endpoints]) {
+      const target = certificate.check_type === 'endpoint' ? `${certificate.host}:${certificate.port}` : domain.domain;
+      events.push({ id: `tls:${certificate.check_type}:${target}`, title: `TLS certificate (${certificate.check_type}) · ${target}`, expires: certificate.not_after });
+    }
+  }
+  res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+  res.end(renewalCalendar(events));
+}
+
 function staticFile(req, res) { const pathname = req.url.split('?')[0]; const name = ['/', '/domains', '/renewals', '/tools', '/status', '/settings', '/help'].includes(pathname) ? 'index.html' : pathname.replace(/^\//, ''); const file = path.normalize(path.join(PUBLIC, name)); if (!file.startsWith(PUBLIC)) { res.writeHead(403); return res.end(); } fs.readFile(file, (e, data) => { if (e) { res.writeHead(404); return res.end(); } const type = { '.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.svg':'image/svg+xml' }[path.extname(file)] || 'application/octet-stream'; res.writeHead(200, { 'content-type': type, 'x-content-type-options':'nosniff' }); res.end(data); }); }
 function scheduleRefresh(minutes) { if (refreshTimer) clearInterval(refreshTimer); refreshTimer = setInterval(refresh, Math.max(1, minutes) * 60000); refreshTimer.unref(); }
 function scheduleRefreshAfterSettingsSave(settings) {
@@ -1966,6 +2041,40 @@ const server = http.createServer(async (req,res) => {
     catch (error) { return json(res, 500, { error: error.message }); }
     if (activeRefresh) await activeRefresh;
     return json(res, 202, await refresh({ domain, forceCertificates: true }));
+  }
+  const calendarMatch = /^\/renewals\/calendar\/([a-f0-9]{64})\.ics$/.exec(pathname);
+  if (calendarMatch && req.method === 'GET') {
+    try { return serveRenewalCalendar(res, calendarMatch[1]); }
+    catch (_) { return json(res, 500, { error: 'Calendar unavailable.' }); }
+  }
+  if (pathname === '/api/renewals' && req.method === 'GET') {
+    try { return json(res, 200, renewalPortfolio()); }
+    catch (_) { return json(res, 500, { error: 'Unable to load renewals.' }); }
+  }
+  if (pathname === '/api/renewals.csv' && req.method === 'GET') {
+    try {
+      const filter = (requestUrl.searchParams.get('filter') || '').trim().toLowerCase();
+      const rows = renewalPortfolio().rows.filter(row =>
+        [row.domain, row.owner, row.registrar_account].some(value => value.toLowerCase().includes(filter))
+      );
+      const csv = exportRenewalCsv(rows);
+      res.writeHead(200, { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="domainposture-renewals.csv"', 'cache-control': 'no-store' });
+      return res.end(csv);
+    } catch (_) { return json(res, 500, { error: 'Unable to export renewals.' }); }
+  }
+  if (pathname === '/api/renewals' && req.method === 'POST') {
+    if (!sameOriginRequest(req)) return json(res, 403, { error: 'Cross-origin requests are not allowed.' });
+    try {
+      const { portfolio, refresh: refreshNeeded } = await updateRenewalPortfolio(await requestJson(req, 512 * 1024));
+      if (refreshNeeded) {
+        const preceding = activeRefresh;
+        setImmediate(async () => {
+          if (preceding) await preceding;
+          await refresh({ trigger: 'renewal-import' });
+        });
+      }
+      return json(res, 200, portfolio);
+    } catch (error) { return json(res, 400, { error: error.message }); }
   }
   if (pathname === '/api/settings' && req.method === 'GET') { try { return json(res, 200, publicSettings()); } catch (error) { return json(res, 500, { error: error.message }); } }
   if ((pathname === '/api/backup-password' || pathname === '/api/backup-password/rotate') && req.method === 'POST') {

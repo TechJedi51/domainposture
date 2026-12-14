@@ -21,7 +21,7 @@
   <header>
     <a class="brand" href="/" data-route="/">
       <img src="/domainposture.svg" alt="">
-      <span class="brand-copy"><strong>DomainPosture</strong><small id="version">v4.0.0</small></span>
+      <span class="brand-copy"><strong>DomainPosture</strong><small id="version">v4.1.0</small></span>
     </a>
     <nav class="topnav" aria-label="Primary navigation">
       <a class="toolbar-button" href="/" data-route="/" aria-label="Dashboard" title="Dashboard"><span class="toolbar-icon dashboard-icon" aria-hidden="true"></span><span class="toolbar-label">Dashboard</span></a>
@@ -79,7 +79,33 @@
       <p>Review published registration expiration dates and the certificates currently presented by monitored services.</p>
     </section>
     <section class="overview-section">
-      <h2>Domain registrations</h2>
+      <div class="heading"><div><h2>Domain registrations</h2></div></div>
+      <div class="renewal-tools">
+        <label class="field">Filter domains or owners<input id="renewal-filter" type="search"></label>
+        <label class="field">Forecast window<select id="renewal-window"><option value="30">Next 30 days</option><option value="60">Next 60 days</option><option value="90">Next 90 days</option></select></label>
+        <a id="renewal-export" class="primary-link" href="/api/renewals.csv" download>Export CSV</a>
+      </div>
+      <details class="renewal-options">
+        <summary>Import domains from CSV</summary>
+        <p>Use the <code>domain</code> column and optional columns <code>owner</code>, <code>registrar_account</code>, <code>auto_renew</code>, <code>fee</code>, and <code>currency</code>. Auto-renew values are <code>enabled</code>, <code>disabled</code>, and <code>unknown</code>. Included columns update existing domains. A blank field clears its value.</p>
+        <form id="renewal-import" class="renewal-tools">
+          <label class="field">CSV file<input type="file" id="renewal-file" accept=".csv,text/csv" required></label>
+          <button type="submit">Import CSV</button>
+        </form>
+      </details>
+      <details class="renewal-options">
+        <summary>Subscribe to renewal dates</summary>
+        <p>The calendar includes registration and certificate expiration dates. Anyone with the subscription URL can view the dates and hostnames.</p>
+        <div class="renewal-tools">
+          <button id="renewal-calendar-generate" type="button">Create calendar link</button>
+          <button id="renewal-calendar-disable" type="button" class="secondary" hidden>Disable link</button>
+          <button id="renewal-calendar-copy" type="button" class="secondary" hidden>Copy calendar URL</button>
+          <a id="renewal-calendar-link" class="primary-link" hidden>Open calendar subscription</a>
+        </div>
+        <input id="renewal-calendar-url" aria-label="Calendar subscription URL" type="url" readonly hidden>
+      </details>
+      <p id="renewal-message" role="status"></p>
+      <div id="renewal-forecast" class="renewal-forecast" aria-live="polite"></div>
       <div id="registration-renewals" class="renewals-table"></div>
     </section>
     <section class="overview-section">
@@ -344,37 +370,64 @@
     </div>
     <div id="help-panel-third-party" role="tabpanel" aria-labelledby="help-tab-third-party" tabindex="0" hidden>
       <section class="help-section">
-        <h2>Microsoft Smart Network Data Services (SNDS)</h2>
-        <p>SNDS shows how Outlook.com handles mail from your public outbound SMTP IPs. Find the sending IP in your mail server logs, message headers, or email provider’s documentation. For a shared sending IP, ask your provider about reporting access.</p>
-        <ol>
-          <li>Make sure an eligible role mailbox can receive mail. For a sending host with reverse DNS such as <code>mail.pretendco.com</code>, Microsoft may offer <code>postmaster@pretendco.com</code> or <code>abuse@pretendco.com</code>. It may also offer a network owner contact from the IP’s RDAP record.</li>
-          <li>Open <a href="https://substrate.office.com/ip-domain-management-snds/SNDS">Microsoft SNDS</a> and sign in with a Microsoft account.</li>
-          <li>Select <strong>Request Access</strong> and enter your outbound public IP or an IP range you manage. For example, replace <code>192.0.2.25</code> with your actual sending IP.</li>
-          <li>Choose an authorization address you can receive mail at. If the list only contains your hosting provider’s contacts, ask the provider to authorize access. If the list is empty, try requesting a single sending IP.</li>
-          <li>Open Microsoft’s authorization email and follow its link. Microsoft’s current portal supports indefinite network access.</li>
-        </ol>
-        <p>After approval, review traffic volume, complaint rates, spam filter results, and spam trap hits for each IP. To receive complaint reports, manage your Junk Email Reporting Program (JMRP) enrollment in SNDS.</p>
-        <p><a href="https://substrate.office.com/ip-domain-management-snds/snds/faq">Microsoft SNDS FAQ</a></p>
-      </section>
-      <section class="help-section">
-        <h2>Google Postmaster Tools</h2>
-        <p>Monitor the reputation and delivery of mail you send to personal Gmail accounts.</p>
-        <ol>
-          <li>Open <a href="https://postmaster.google.com/">Google Postmaster Tools</a> and sign in with a Google or Google Workspace account.</li>
-          <li>On <strong>Manage Domains</strong>, choose <strong>Add new domain</strong>. Enter the domain used in your DKIM signature’s <code>d=</code> field or your SPF-authenticated Return-Path domain, such as <code>pretendco.com</code> or <code>bounce.pretendco.com</code>.</li>
-          <li>Publish the TXT or CNAME record Google provides at your DNS host. Return to <strong>Manage Domains</strong>, choose <strong>Verify domain</strong> for the domain, and click <strong>Verify</strong>.</li>
-          <li>Open the verified domain’s dashboards to review spam rates, IP and domain reputation, authentication, compliance, and delivery errors. Low-volume days can show little or no data, and changes may take a day or longer to appear.</li>
-        </ol>
-        <p><a href="https://support.google.com/mail/answer/9981691">Google’s setup guide</a></p>
-      </section>
-      <section class="help-section">
-        <h2>Yahoo Sender Hub</h2>
-        <p>Use Yahoo’s Complaint Feedback Loop to receive reports when recipients mark your DKIM-signed mail as spam.</p>
-        <ol>
-          <li>Open the <a href="https://senders.yahooinc.com/complaint-feedback-loop/">Yahoo Complaint Feedback Loop</a> page and create a Sender Hub profile.</li>
-          <li>Add and verify your DKIM signing domain, such as <code>pretendco.com</code>, then enroll it in the Complaint Feedback Loop and specify a monitored reporting address.</li>
-          <li>Use the complaint reports to suppress affected recipients from future campaigns. If your email provider handles complaints, check whether it already enrolled your domain.</li>
-        </ol>
+        <h2>Email deliverability tools</h2>
+        <div class="glossary-grid deliverability-grid">
+          <article>
+            <h3>Microsoft Smart Network Data Services (SNDS)</h3>
+            <p>SNDS shows how Microsoft’s consumer mail service handles mail from your public outbound SMTP IPs, including mail sent to <code>@outlook.com</code>, <code>@hotmail.com</code>, <code>@live.com</code>, and <code>@msn.com</code> addresses.</p>
+            <p>Find the sending IP in your mail server logs, message headers, or email provider’s documentation. For a shared sending IP, ask your provider about reporting access.</p>
+            <ol>
+              <li>Make sure an eligible role mailbox can receive mail. For a sending host with reverse DNS such as <code>mail.pretendco.com</code>, Microsoft may offer <code>postmaster@pretendco.com</code> or <code>abuse@pretendco.com</code>. It may also offer a network owner contact from the IP’s RDAP record.</li>
+              <li>Open <a href="https://substrate.office.com/ip-domain-management-snds/SNDS">Microsoft SNDS</a> and sign in with a Microsoft account.</li>
+              <li>Select <strong>Request Access</strong> and enter your outbound public IP or an IP range you manage. For example, replace <code>192.0.2.25</code> with your actual sending IP.</li>
+              <li>Choose an authorization address you can receive mail at. If the list only contains your hosting provider’s contacts, ask the provider to authorize access. If the list is empty, try requesting a single sending IP.</li>
+              <li>Open Microsoft’s authorization email and follow its link. Microsoft’s current portal supports indefinite network access.</li>
+            </ol>
+            <p>After approval, review traffic volume, complaint rates, spam filter results, and spam trap hits for each IP. To receive complaint reports, manage your Junk Email Reporting Program (JMRP) enrollment in SNDS.</p>
+            <p><a href="https://substrate.office.com/ip-domain-management-snds/snds/faq">Microsoft SNDS FAQ</a></p>
+          </article>
+          <article>
+            <h3>Microsoft 365 Anti-Spam IP Delist Portal</h3>
+            <p>Start with your SMTP log or bounce. If Microsoft says it banned your sending IP and directs you to the delist portal, use that portal to request removal.</p>
+            <p><a href="https://sender.office.com/">Open the IP Delist Portal</a></p>
+            <p><a href="https://learn.microsoft.com/en-us/defender-office-365/external-senders-mail-flow-troubleshooting">Microsoft 365 troubleshooting for external senders</a></p>
+          </article>
+          <article>
+            <h3>Exchange Online Message trace</h3>
+            <p>If Microsoft accepted a message and the recipient cannot find it, ask the recipient’s Microsoft 365 administrator to trace it under <strong>Mail flow</strong> in the Exchange admin center. Share the sender, recipient, timestamp with time zone, and Message-ID if available.</p>
+            <p><a href="https://admin.exchange.microsoft.com/#/messagetrace">Open Exchange Online Message trace</a></p>
+          </article>
+          <article>
+            <h3>Google Postmaster Tools</h3>
+            <p>Monitor the reputation and delivery of mail you send to personal Gmail accounts.</p>
+            <ol>
+              <li>Open <a href="https://postmaster.google.com/">Google Postmaster Tools</a> and sign in with a Google or Google Workspace account.</li>
+              <li>On <strong>Manage Domains</strong>, choose <strong>Add new domain</strong>. Enter the domain used in your DKIM signature’s <code>d=</code> field or your SPF-authenticated Return-Path domain, such as <code>pretendco.com</code> or <code>bounce.pretendco.com</code>.</li>
+              <li>Publish the TXT or CNAME record Google provides at your DNS host. Return to <strong>Manage Domains</strong>, choose <strong>Verify domain</strong> for the domain, and click <strong>Verify</strong>.</li>
+              <li>Open the verified domain’s dashboards to review spam rates, IP and domain reputation, authentication, compliance, and delivery errors. Low-volume days can show little or no data, and changes may take a day or longer to appear.</li>
+            </ol>
+            <p><a href="https://support.google.com/mail/answer/9981691">Google’s setup guide</a></p>
+          </article>
+          <article>
+            <h3>Yahoo Sender Hub</h3>
+            <p>Use Yahoo’s Complaint Feedback Loop to receive reports when recipients mark your DKIM-signed mail as spam.</p>
+            <ol>
+              <li>Open the <a href="https://senders.yahooinc.com/complaint-feedback-loop/">Yahoo Complaint Feedback Loop</a> page and create a Sender Hub profile.</li>
+              <li>Add and verify your DKIM signing domain, such as <code>pretendco.com</code>, then enroll it in the Complaint Feedback Loop and specify a monitored reporting address.</li>
+              <li>Use the complaint reports to suppress affected recipients from future campaigns. If your email provider handles complaints, check whether it already enrolled your domain.</li>
+            </ol>
+          </article>
+          <article>
+            <h3>Spamhaus IP and Domain Reputation Checker</h3>
+            <p>Look up your public outbound SMTP IP or sending domain to see whether Spamhaus lists it and follow the guidance for any listing it returns.</p>
+            <p><a href="https://check.spamhaus.org/">Open Spamhaus Reputation Checker</a></p>
+          </article>
+          <article>
+            <h3>Mail Tester</h3>
+            <p>Send a sample message without customer data to the generated test address, using the same service that sends your regular mail. Review the received headers and SPF, DKIM, and DMARC results to see how that sending path authenticates.</p>
+            <p><a href="https://www.mail-tester.com/">Open Mail Tester</a></p>
+          </article>
+        </div>
       </section>
     </div>
     <div id="help-panel-glossary" role="tabpanel" aria-labelledby="help-tab-glossary" tabindex="0" hidden>
@@ -410,6 +463,25 @@
       </section>
     </div>
   </main>
+
+  <dialog id="renewal-editor" class="editor-dialog" aria-labelledby="renewal-editor-title">
+    <form id="renewal-editor-form">
+      <h2 id="renewal-editor-title">Edit renewal</h2>
+      <input type="hidden" name="domain">
+      <div class="option-grid">
+        <label class="field">Client or renewal owner<input name="owner" maxlength="120"></label>
+        <label class="field">Registrar account label<input name="registrar_account" maxlength="120"></label>
+        <label class="field">Auto-renew<select name="auto_renew"><option value="unknown">Unknown</option><option value="enabled">Enabled</option><option value="disabled">Disabled</option></select></label>
+        <label class="field">Renewal fee<input name="fee" type="number" min="0" max="99999999.99" step="0.01"></label>
+        <label class="field">Currency code<input name="currency" placeholder="USD" maxlength="3" pattern="[A-Za-z]{3}"></label>
+      </div>
+      <p id="renewal-editor-message" role="status"></p>
+      <div class="dialog-actions">
+        <button id="renewal-editor-cancel" type="button" class="secondary">Cancel</button>
+        <button type="submit">Save renewal</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="detail-dialog"><button class="close" type="button" aria-label="Close">×</button><div id="detail"></div></dialog>
 

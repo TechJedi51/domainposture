@@ -2,7 +2,7 @@
 
 const $ = selector => document.querySelector(selector);
 const storedDomainSort = localStorage.getItem('domainposture-domain-sort') || localStorage.getItem('mailposture-domain-sort');
-const state = { data: null, system: null, logs: [], serviceLogs: null, selected: 0, settings: null, settingsLoaded: false, editor: null, route: '/', domainSort: storedDomainSort === 'alphabetical' ? 'alphabetical' : 'priority', editingDiscordWebhook: false, backgroundRefreshTimer: null };
+const state = { data: null, system: null, logs: [], serviceLogs: null, selected: 0, settings: null, settingsLoaded: false, editor: null, route: '/', domainSort: storedDomainSort === 'alphabetical' ? 'alphabetical' : 'priority', editingDiscordWebhook: false, backgroundRefreshTimer: null, renewals: null };
 const names = { critical: 'Needs action', warning: 'Review', healthy: 'Healthy', info: 'Info', ignored: 'Ignored' };
 const themeQuery = matchMedia('(prefers-color-scheme: dark)');
 const esc = value => String(value ?? '').replace(/[&<>'"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character]);
@@ -342,6 +342,79 @@ function renderDomain() {
   $('#domain-reports').innerHTML = detailCards(domain.reports, domain.check_sections, domain.dns_monitoring_enabled);
 }
 
+function selectedRenewals() {
+  const filter = $('#renewal-filter').value.trim().toLowerCase();
+  return (state.renewals?.rows || []).filter(row =>
+    [row.domain, row.owner, row.registrar_account].some(value => value.toLowerCase().includes(filter))
+  ).map(row => {
+    const current = state.data?.registrations?.[row.domain];
+    return current?.attempted_at && current.attempted_at >= (row.attempted_at || '') ? { ...row, ...current } : row;
+  });
+}
+
+function renderRenewalForecast(rows, now) {
+  const windowDays = Number($('#renewal-window').value);
+  const byRegistration = new Map();
+  for (const row of rows) {
+    const registered = row.record?.domain || row.domain;
+    if (!byRegistration.has(registered) || registered === row.domain) byRegistration.set(registered, row);
+  }
+  const registrations = [...byRegistration.values()];
+  const due = registrations.filter(row => {
+    const date = Date.parse(row.record?.expires_at);
+    return date >= now && date <= now + windowDays * 86400000;
+  });
+  const totals = new Map();
+  for (const row of due) {
+    if (row.fee !== '') totals.set(row.currency, (totals.get(row.currency) || 0) + Math.round(Number(row.fee) * 100));
+  }
+  const amounts = [...totals].sort().map(([currency, cents]) => `${currency} ${(cents / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+  const missing = due.filter(row => row.fee === '').length;
+  const unpublished = registrations.filter(row => !Number.isFinite(Date.parse(row.record?.expires_at))).length;
+  const atRisk = due.filter(row => row.auto_renew !== 'enabled').length;
+  const overdue = registrations.filter(row => Date.parse(row.record?.expires_at) < now).length;
+  $('#renewal-forecast').textContent = `${due.length} due in the next ${windowDays} days · ${atRisk} with auto-renew off or unknown · ${overdue} past published date · ${unpublished} without a published date · ${amounts.length ? amounts.join(' + ') : 'No fees recorded'} · ${missing} due without a fee`;
+}
+
+async function loadRenewals() {
+  try {
+    const response = await fetch('/api/renewals', { cache: 'no-store' });
+    const portfolio = await response.json();
+    if (!response.ok) throw new Error(portfolio.error || 'Unable to load renewals.');
+    state.renewals = portfolio;
+    renderRenewals();
+  } catch (error) { $('#renewal-message').textContent = error.message; }
+}
+
+async function updateRenewals(body) {
+  const response = await fetch('/api/renewals', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const portfolio = await response.json();
+  if (!response.ok) throw new Error(portfolio.error || 'Unable to save renewals.');
+  state.renewals = portfolio;
+  if (Object.hasOwn(body, 'csv')) state.settingsLoaded = false;
+  renderRenewals();
+}
+
+async function copyText(text) {
+  if (navigator.clipboard?.writeText) {
+    try { await navigator.clipboard.writeText(text); return; }
+    catch (_) { /* Fall back for HTTP and browser clipboard permission restrictions. */ }
+  }
+  const previouslyFocused = document.activeElement;
+  const field = document.createElement('textarea');
+  field.value = text;
+  field.readOnly = true;
+  field.style.cssText = 'position:fixed;left:0;top:0;opacity:0;pointer-events:none';
+  (previouslyFocused?.closest('dialog') || document.body).append(field);
+  field.select();
+  try {
+    if (!document.execCommand('copy')) throw new Error('Copy unavailable. Select and copy the text manually.');
+  } finally {
+    field.remove();
+    previouslyFocused?.focus();
+  }
+}
+
 function renderRenewals() {
   const now = Date.now();
   const expirationTime = value => Date.parse(value) || Infinity;
@@ -357,7 +430,21 @@ function renderRenewals() {
     rows.sort((a, b) => expirationTime(a.expires) - expirationTime(b.expires) || a.domain.localeCompare(b.domain));
     $(selector).innerHTML = rows.length ? `<table><thead><tr>${headings.map(heading => `<th scope="col">${esc(heading)}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr><th scope="row">${esc(row.domain)}</th>${row.cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}</tbody></table>` : `<p>${esc(empty)}</p>`;
   };
-  const registrations = Object.entries(state.data?.registrations || {}).map(([domain, entry]) => {
+  const rows = selectedRenewals();
+  renderRenewalForecast(rows, now);
+  const exportParams = new URLSearchParams({ filter: $('#renewal-filter').value.trim() });
+  $('#renewal-export').href = `/api/renewals.csv?${exportParams}`;
+  $('#renewal-export').hidden = !rows.length;
+  const calendarPath = state.renewals?.calendar_path;
+  const calendarUrl = calendarPath ? new URL(calendarPath, location.origin).href : '';
+  $('#renewal-calendar-url').value = calendarUrl;
+  $('#renewal-calendar-link').href = calendarUrl.replace(/^https?:/, 'webcal:');
+  for (const selector of ['#renewal-calendar-url', '#renewal-calendar-link', '#renewal-calendar-copy', '#renewal-calendar-disable']) {
+    $(selector).hidden = !calendarPath;
+  }
+  $('#renewal-calendar-generate').textContent = calendarPath ? 'Replace calendar link' : 'Create calendar link';
+  const registrations = rows.map(entry => {
+    const { domain } = entry;
     const record = entry.record;
     const checked = record ? lookupDate(record.checked_at) : 'No successful lookup';
     const freshness = entry.error ? `<p>${esc(entry.error)} · ${esc(lookupDate(entry.attempted_at))}${record ? ' · Showing last successful result' : ''}</p>` : !entry.attempted_at ? '<p>Awaiting lookup</p>' : '';
@@ -366,7 +453,12 @@ function renderRenewals() {
       esc(record?.registrar || (record ? 'Not published' : 'Unavailable')),
       expiration(record?.expires_at, record ? 'Not published' : 'Unavailable'),
       esc(record?.statuses?.join(', ') || (record ? 'Not published' : 'Unavailable')),
-      `${esc(checked)}${freshness}${record?.source ? `<small>${esc(record.source)}</small>` : ''}`
+      `${esc(checked)}${freshness}${record?.source ? `<small>${esc(record.source)}</small>` : ''}`,
+      esc(entry.owner || 'Unassigned'),
+      esc(entry.registrar_account || '—'),
+      esc({ enabled: 'Enabled', disabled: 'Disabled', unknown: 'Unknown' }[entry.auto_renew]),
+      esc(entry.fee === '' ? '—' : `${entry.currency} ${entry.fee}`),
+      `<button type="button" class="secondary" data-renewal-edit="${esc(domain)}" aria-label="Edit renewal for ${esc(domain)}">Edit</button>`
     ] };
   });
   const certificates = (state.data?.domains || []).flatMap(domain => {
@@ -382,7 +474,7 @@ function renderRenewals() {
       ]
     }));
   });
-  renderTable('#registration-renewals', ['Monitored domain', 'Registered domain', 'Registrar', 'Published expiration', 'Registry status', 'RDAP lookup'], registrations, 'Registration results appear after monitored domains are checked.');
+  renderTable('#registration-renewals', ['Monitored domain', 'Registered domain', 'Registrar', 'Published expiration', 'Registry status', 'RDAP lookup', 'Owner', 'Registrar account', 'Auto-renew', 'Fee', 'Actions'], registrations, 'No matching monitored domains.');
   renderTable('#certificate-renewals', ['Monitored domain', 'Certificate', 'Expiration', 'Status', 'Last checked'], certificates, 'Certificate results appear for monitored services with TLS checks enabled.');
 }
 
@@ -508,7 +600,13 @@ function detail(id) {
   if (!check) return;
   const endpoint = tlsEndpoint(check, domain.domain);
   const destination = reportDestination(check);
-  $('#detail').innerHTML = `<div class="detail"><span class="state ${check.status}">${names[check.status]}</span><h2>${esc(check.label)}</h2><p class="detail-domain">${esc(domain.domain)}${endpoint ? ` · ${esc(endpoint)}` : ''}</p><p class="summary">${esc(check.summary)}</p><div class="block"><h3>What this means</h3><p>${esc(check.detail)}</p></div><div class="block action"><h3>Next action</h3><p>${esc(check.action)}</p></div><a class="primary-link report-link" href="#${esc(destination.id)}" data-report-target="${esc(destination.id)}">${esc(destination.label)} →</a>${Object.keys(check.evidence || {}).length ? `<div class="block"><h3>Evidence</h3><pre>${esc(JSON.stringify(check.evidence, null, 2))}</pre></div>` : ''}</div>`;
+  const evidence = typeof check.evidence === 'string' ? check.evidence : JSON.stringify(check.evidence, null, 2);
+  $('#detail').innerHTML = `<div class="detail"><span class="state ${check.status}">${names[check.status]}</span><h2>${esc(check.label)}</h2><p class="detail-domain">${esc(domain.domain)}${endpoint ? ` · ${esc(endpoint)}` : ''}</p><p class="summary">${esc(check.summary)}</p><div class="block"><h3>What this means</h3><p>${esc(check.detail)}</p></div><div class="block action"><h3>Next action</h3><p>${esc(check.action)}</p></div><a class="primary-link report-link" href="#${esc(destination.id)}" data-report-target="${esc(destination.id)}">${esc(destination.label)} →</a>${Object.keys(check.evidence || {}).length ? `<div class="block"><div class="evidence-heading"><h3>Evidence</h3><button id="copy-check-evidence" class="secondary" type="button">Copy</button></div><pre>${esc(evidence)}</pre><p id="copy-evidence-status" role="status"></p></div>` : ''}</div>`;
+  const copyButton = $('#copy-check-evidence');
+  if (copyButton) copyButton.onclick = async () => {
+    try { await copyText(evidence); $('#copy-evidence-status').textContent = 'Copied to clipboard.'; }
+    catch (error) { $('#copy-evidence-status').textContent = error.message; }
+  };
   $('#detail-dialog').showModal();
 }
 
@@ -1238,9 +1336,67 @@ async function showRoute(pathname, push = false) {
   }
   if (route === '/') renderDashboard();
   if (route === '/domains') renderDomain();
-  if (route === '/renewals') renderRenewals();
+  if (route === '/renewals') await loadRenewals();
   if (route === '/status') await loadSystemStatus();
 }
+
+$('#renewal-filter').oninput = renderRenewals;
+$('#renewal-window').onchange = renderRenewals;
+$('#registration-renewals').onclick = event => {
+  const edit = event.target.closest('[data-renewal-edit]');
+  if (!edit) return;
+  const row = state.renewals.rows.find(item => item.domain === edit.dataset.renewalEdit);
+  const form = $('#renewal-editor-form');
+  for (const field of ['domain', 'owner', 'registrar_account', 'auto_renew', 'fee', 'currency']) form.elements.namedItem(field).value = row[field];
+  $('#renewal-editor-title').textContent = `Edit renewal for ${row.domain}`;
+  $('#renewal-editor-message').textContent = '';
+  $('#renewal-editor').showModal();
+};
+$('#renewal-editor-cancel').onclick = () => $('#renewal-editor').close();
+$('#renewal-editor-form').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = event.submitter;
+  button.disabled = true;
+  $('#renewal-editor-message').textContent = '';
+  try {
+    await updateRenewals(Object.fromEntries(new FormData(form)));
+    $('#renewal-editor').close();
+    $('#renewal-message').textContent = 'Renewal saved.';
+  } catch (error) { $('#renewal-editor-message').textContent = error.message; }
+  finally { button.disabled = false; }
+};
+$('#renewal-import').onsubmit = async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = event.submitter;
+  const file = $('#renewal-file').files[0];
+  button.disabled = true;
+  try {
+    if (file.size > 380 * 1024) throw new Error('Choose a CSV file smaller than 380 KB.');
+    await updateRenewals({ csv: await file.text() });
+    form.reset();
+    $('#renewal-message').textContent = 'CSV imported. New domains will appear in the dashboard after checks finish.';
+    followBackgroundRefresh(state.data?.generated_at);
+  } catch (error) { $('#renewal-message').textContent = error.message; }
+  finally { button.disabled = false; }
+};
+for (const [selector, action] of [['#renewal-calendar-generate', 'rotate'], ['#renewal-calendar-disable', 'disable']]) {
+  $(selector).onclick = async event => {
+    if (state.renewals?.calendar_path && !window.confirm('This invalidates the existing subscription URL. Continue?')) return;
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await updateRenewals({ calendar: action });
+      $('#renewal-message').textContent = action === 'disable' ? 'Calendar link disabled.' : 'Calendar link ready.';
+    } catch (error) { $('#renewal-message').textContent = error.message; }
+    finally { button.disabled = false; }
+  };
+}
+$('#renewal-calendar-copy').onclick = async () => {
+  try { await copyText($('#renewal-calendar-url').value); $('#renewal-message').textContent = 'Calendar URL copied.'; }
+  catch (error) { $('#renewal-message').textContent = error.message; }
+};
 
 $('#refresh').onclick = async () => {
   const button = $('#refresh');
