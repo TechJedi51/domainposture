@@ -114,9 +114,21 @@ function renderDomainMenu() {
   domains.sort((a, b) => state.domainSort === 'alphabetical'
     ? a.domain.domain.localeCompare(b.domain.domain)
     : (rank[a.domain.status] ?? 4) - (rank[b.domain.status] ?? 4) || a.domain.domain.localeCompare(b.domain.domain));
-  menu.innerHTML = domains.length
-    ? [...groupRows(domains.sort((a, b) => Number(issuesFor(b.domain).length > 0) - Number(issuesFor(a.domain).length > 0)), item => issuesFor(item.domain).length ? 'Needs Action' : 'Healthy')].map(([label, entries]) => `<div class="domain-menu-heading" role="presentation">${label}</div>${entries.map(({ domain, index }) => `<button type="button" role="menuitem" data-menu-domain="${index}"${index === state.selected ? ' aria-current="true"' : ''}>${statusSymbol(domain.status)}<span>${esc(domain.domain)}</span><small>${esc(names[domain.status] || domain.status)}</small></button>`).join('')}`).join('')
-    : '<a href="/settings" data-route="/settings" role="menuitem">Add a monitored domain</a>';
+  if (!domains.length) {
+    menu.innerHTML = '<a href="/settings" data-route="/settings" role="menuitem">Add a monitored domain</a>';
+    return;
+  }
+  const sections = { 'Needs Action': [], Healthy: [] };
+  for (const { domain, index } of domains) {
+    const status = domain.status;
+    const needsAction = ['critical', 'warning'].includes(status)
+      || domain.checks?.some(check => ['critical', 'warning'].includes(check.status));
+    sections[needsAction ? 'Needs Action' : 'Healthy'].push(
+      `<button type="button" role="menuitem" data-menu-domain="${index}"${index === state.selected ? ' aria-current="true"' : ''}>${statusSymbol(status)}<span>${esc(domain.domain)}</span><small>${esc(names[status] || status)}</small></button>`
+    );
+  }
+  menu.innerHTML = Object.entries(sections).filter(([, entries]) => entries.length)
+    .map(([label, entries]) => `<div role="group" aria-label="${label}"><div class="domain-menu-heading" aria-hidden="true">${label}</div>${entries.join('')}</div>`).join('');
 }
 
 function setDomainSort(mode, persist = true) {
@@ -547,9 +559,9 @@ function renderRenewals() {
 function renderStatus() {
   if (!state.data) return;
   $('#version').textContent = `v${state.data.version || 'unknown'}`;
+  renderDomainMenu();
   renderDashboard();
   renderDomain();
-  renderDomainMenu();
 }
 
 function systemSettingsSection(check) {
@@ -1709,7 +1721,10 @@ $('#domain-menu-button').onclick = event => {
   const opening = menu.hidden;
   menu.hidden = !opening;
   $('#domain-menu-button').setAttribute('aria-expanded', String(opening));
-  if (opening) menu.querySelector('[aria-current="true"],button,a')?.focus();
+  if (opening) {
+    renderDomainMenu();
+    (menu.querySelector('[aria-current="true"]') || menu.querySelector('button,a'))?.focus();
+  }
 };
 $('#report-source').onchange = updateSettingsVisibility;
 $('#mailbox-enabled').onchange = updateSettingsVisibility;
