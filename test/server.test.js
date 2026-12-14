@@ -498,7 +498,7 @@ async function run(){
   assert.strictEqual(shards.affected_report_shards,0);
   assert.strictEqual(shards.groups.find(group=>group.category==='OpenSearch security audit logs').unassigned_shards,1);
   process.env.DEMO_MODE='true';const status=await app.refresh();assert.strictEqual(status.domains.length,1);assert.ok(status.summary.critical>0);assert.strictEqual(status.version,require('../package.json').version);assert.strictEqual(status.domains[0].mail_profile.provider,'self_hosted');
-  const page=fs.readFileSync('public/index.html','utf8'),client=fs.readFileSync('public/app.js','utf8'),styles=fs.readFileSync('public/settings.css','utf8'),icon=fs.readFileSync('public/domainposture.svg','utf8'),standalone=fs.readFileSync('compose.standalone.yml','utf8'),dockerfile=fs.readFileSync('Dockerfile','utf8'),smtpSource=fs.readFileSync('smtp.js','utf8'),dnsToolsSource=fs.readFileSync('dns-tools.js','utf8'),networkToolsSource=fs.readFileSync('network-tools.js','utf8'),serverSource=fs.readFileSync('server.js','utf8');
+  const page=fs.readFileSync('public/index.html','utf8'),client=fs.readFileSync('public/app.js','utf8'),styles=fs.readFileSync('public/settings.css','utf8'),icon=fs.readFileSync('public/images/domainposture.svg','utf8'),standalone=fs.readFileSync('compose.standalone.yml','utf8'),dockerfile=fs.readFileSync('Dockerfile','utf8'),smtpSource=fs.readFileSync('smtp.js','utf8'),dnsToolsSource=fs.readFileSync('dns-tools.js','utf8'),networkToolsSource=fs.readFileSync('network-tools.js','utf8'),serverSource=fs.readFileSync('server.js','utf8');
   assert.match(page,/DomainPosture/);
   assert.match(page,/id="dashboard-view"/);
   assert.match(page,/id="settings-view"/);
@@ -731,7 +731,7 @@ async function run(){
   assert.match(icon,/<svg/);
   assert.match(icon,/check mark/i);
   assert.match(icon,/#0C71C3/);
-  for(const iconFile of ['appearance.svg','dashboard.svg','monitored-domains.svg','opensearch.svg','parsedmarc.svg','run-checks.svg','settings.svg','status.svg','system-status.svg']) assert.ok(fs.existsSync(`public/${iconFile}`));
+  for(const iconFile of ['groups.svg','renewals.svg','appearance.svg','dashboard.svg','monitored-domains.svg','opensearch.svg','parsedmarc.svg','run-checks.svg','settings.svg','status.svg','system-status.svg']) assert.ok(fs.existsSync(`public/images/${iconFile}`));
   console.log('All DomainPosture checks passed.');
 }
 run().catch(e=>{console.error(e);process.exitCode=1});

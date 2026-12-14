@@ -919,7 +919,7 @@ async function saveSettingsUnlocked(value) {
   const current = getSettings();
   const settings = normalizeSettings({
     ...value,
-    renewal_metadata: current.renewal_metadata,
+    renewal_metadata: { ...current.renewal_metadata, ...value.renewal_updates },
     renewal_calendar_token: current.renewal_calendar_token
   });
   if (settings.backups.enabled) {

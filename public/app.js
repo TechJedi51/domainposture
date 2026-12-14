@@ -103,7 +103,7 @@ function groupRows(rows, key) {
     if (!groups.has(label)) groups.set(label, []);
     groups.get(label).push(row);
   }
-  return groups;
+  return [...groups].sort(([a], [b]) => Number(!a) - Number(!b));
 }
 
 function renderDomainMenu() {
@@ -456,26 +456,51 @@ async function copyText(text) {
   }
 }
 
-const registryStatuses = {
-  healthy: 'Active or OK',
-  warning: 'Registry restriction or pending change',
-  critical: 'Registration on hold, inactive, or in redemption or deletion',
-  info: 'Other registry status or unavailable'
+const registryIcons = {
+  healthy: ['active', 'okay'],
+  warning: [
+    'locked', 'renew-prohibited', 'update-prohibited', 'transfer-prohibited', 'delete-prohibited',
+    'pending-create', 'pending-renew', 'pending-transfer', 'pending-update', 'pending-restore',
+    'client-delete-prohibited', 'client-renew-prohibited', 'client-transfer-prohibited', 'client-update-prohibited',
+    'server-delete-prohibited', 'server-renew-prohibited', 'server-transfer-prohibited', 'server-update-prohibited'
+  ],
+  critical: ['inactive', 'client-hold', 'server-hold', 'pending-delete', 'redemption-period'],
+  neutral: ['add-period', 'auto-renew-period', 'renew-period', 'transfer-period']
 };
 
-function renewalStatusIcon(severity, label) {
-  return `<span class="renewal-status-icon" tabindex="0" aria-label="${esc(label)}">${statusSymbol(severity, label)}<span class="renewal-tooltip" aria-hidden="true">${esc(label)}</span></span>`;
+function renewalStatusIcon(severity, label, registryIcon) {
+  const icon = registryIcon
+    ? `<span class="status-symbol ${severity}" aria-hidden="true" style="--registry-icon:url('/images/registry/${registryIcon}.svg')"></span>`
+    : statusSymbol(severity, label);
+  return `<span class="renewal-status-icon" tabindex="0" aria-label="${esc(label)}" title="${esc(label)}">${icon}<span class="renewal-tooltip" aria-hidden="true">${esc(label)}</span></span>`;
 }
 
+const registryStatusHelp = {
+  active: 'The registration is active.',
+  okay: 'The registration has no pending operations or restrictions.',
+  inactive: 'The registration is inactive and may lack DNS delegation.',
+  locked: 'The registration is locked against changes.',
+  'add-period': 'Grace period following initial registration.',
+  'auto-renew-period': 'Grace period following automatic renewal by the registry.',
+  'renew-period': 'Grace period following explicit renewal.',
+  'transfer-period': 'Grace period following a registrar transfer.',
+  'redemption-period': 'The registration was deleted and may still be restorable.',
+  'pending-delete': 'Deletion is pending.',
+  'client-hold': 'The registrar has suspended DNS delegation.',
+  'server-hold': 'The registry has suspended DNS delegation.'
+};
+
 function registryStatusMarkup(record) {
-  const statuses = record?.statuses || [];
-  if (!statuses.length) return renewalStatusIcon('info', record ? 'Registry status unpublished' : 'Registry lookup unavailable');
+  const statuses = record?.statuses?.length ? record.statuses : [record ? 'Registry status unpublished' : 'Registry lookup unavailable'];
   return statuses.map(status => {
-    const value = status.toLowerCase().replace(/[^a-z]/g, '');
-    const severity = /hold|inactive|redemptionperiod|pendingdelete/.test(value) ? 'critical'
-      : /prohibited|pending/.test(value) ? 'warning'
-      : ['active', 'ok'].includes(value) ? 'healthy' : 'info';
-    return renewalStatusIcon(severity, `${status} · ${registryStatuses[severity]}`);
+    const normalized = status.trim().replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase().replace(/[ _]+/g, '-');
+    const icon = normalized === 'ok' ? 'okay' : normalized;
+    const severity = Object.keys(registryIcons).find(color => registryIcons[color].includes(icon));
+    const restriction = icon.match(/^(?:(client|server)-)?(delete|renew|transfer|update)-prohibited$/);
+    const help = registryStatusHelp[icon] || (restriction
+      ? `${restriction[1] === 'client' ? 'The registrar' : 'The registry'} blocks the ${restriction[2]} operation.`
+      : icon.startsWith('pending-') && severity ? 'The registry has an operation awaiting completion.' : '');
+    return renewalStatusIcon(severity || 'neutral', help ? `${status} · ${help}` : status, severity ? icon : undefined);
   }).join(' ');
 }
 
@@ -492,10 +517,8 @@ function renderRenewals() {
   };
   const renderTable = (selector, headings, rows, empty) => {
     rows.sort((a, b) => expirationTime(a.expires) - expirationTime(b.expires) || a.domain.localeCompare(b.domain));
-    const body = [...groupRows(rows, row => row.group)].map(([group, entries]) => {
-      const content = [...groupRows(entries, row => row.registration)].map(([registration, items]) =>
-        `${registration ? `<tr class="registered-domain-heading"><th colspan="${headings.length}">Registered domain · ${esc(registration)}</th></tr>` : ''}${items.map(row => `<tr><th scope="row">${esc(row.domain)}</th>${row.cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}`
-      ).join('');
+    const body = groupRows(rows, row => row.group).map(([group, entries]) => {
+      const content = entries.map(row => `<tr><th scope="row">${esc(row.domain)}</th>${row.cells.map(cell => `<td>${cell}</td>`).join('')}</tr>${row.details ? `<tr class="renewal-details-row"><td colspan="${headings.length}">${row.details}</td></tr>` : ''}`).join('');
       return `<tbody><tr class="renewal-group-heading"><th scope="rowgroup" colspan="${headings.length}">${esc(group || 'Ungrouped')}</th></tr>${content}</tbody>`;
     }).join('');
     $(selector).innerHTML = rows.length ? `<table><thead><tr>${headings.map(heading => `<th scope="col">${esc(heading)}</th>`).join('')}</tr></thead>${body}</table>` : `<p>${esc(empty)}</p>`;
@@ -518,16 +541,16 @@ function renderRenewals() {
     const record = entry.record;
     const checked = record ? lookupDate(record.checked_at) : 'No successful lookup';
     const freshness = entry.error ? `<p>${esc(entry.error)} · ${esc(lookupDate(entry.attempted_at))}${record ? ' · Showing last successful result' : ''}</p>` : !entry.attempted_at ? '<p>Awaiting lookup</p>' : '';
-    return { domain, group: entry.group, registration: record?.domain || 'Unavailable', expires: record?.expires_at, cells: [
+    const details = [['Owner', entry.owner], ['Registrar account', entry.registrar_account], ['Fee', entry.fee === '' ? '' : `${entry.currency} ${entry.fee}`]]
+      .filter(([, value]) => value).map(([label, value]) => `<span><strong>${label}</strong> ${esc(value)}</span>`).join('');
+    const autoRenew = entry.auto_renew === 'enabled' ? ['healthy', 'Auto-renew enabled']
+      : entry.auto_renew === 'disabled' ? ['critical', 'Auto-renew disabled'] : ['info', 'Auto-renew unknown'];
+    return { domain, group: entry.group, expires: record?.expires_at, details, cells: [
       esc(record?.registrar || (record ? 'Not published' : 'Unavailable')),
       expiration(record?.expires_at, record ? 'Not published' : 'Unavailable'),
       registryStatusMarkup(record),
       `${esc(checked)}${freshness}`,
-      esc(entry.owner || 'Unassigned'),
-      esc(entry.registrar_account || '—'),
-      esc({ enabled: 'Enabled', disabled: 'Disabled', unknown: 'Unknown' }[entry.auto_renew]),
-      esc(entry.fee === '' ? '—' : `${entry.currency} ${entry.fee}`),
-      `<button type="button" class="secondary" data-renewal-edit="${esc(domain)}" aria-label="Edit renewal for ${esc(domain)}">Edit renewal</button>`
+      `<span class="dot ${autoRenew[0]}" role="img" aria-label="${autoRenew[1]}" title="${autoRenew[1]}"></span>`
     ] };
   });
   const portfolio = new Map((state.renewals?.rows || []).map(row => [row.domain, row]));
@@ -551,8 +574,7 @@ function renderRenewals() {
       ]
     }));
   });
-  renderTable('#registration-renewals', ['Monitored domain', 'Registrar', 'Published expiration', 'Registry status', 'RDAP lookup', 'Owner', 'Registrar account', 'Auto-renew', 'Fee', 'Actions'], registrations, 'No matching monitored domains.');
-  $('#registry-legend').innerHTML = `<strong>Registry status legend</strong>${Object.entries(registryStatuses).map(([severity, label]) => `<span>${statusSymbol(severity, label)} ${esc(label)}</span>`).join('')}`;
+  renderTable('#registration-renewals', ['Monitored domain', 'Registrar', 'Published expiration', 'Registry status', 'RDAP lookup', 'Auto-renew'], registrations, 'No matching monitored domains.');
   renderTable('#certificate-renewals', ['Monitored domain', 'Certificate', 'Expiration', 'Status', 'Last checked'], certificates, 'Certificate results appear for monitored services with TLS checks enabled.');
 }
 
@@ -1007,6 +1029,8 @@ function renderEditorLists() {
   $('#dns-monitor-list').innerHTML = editor.dnsMonitors.length ? editor.dnsMonitors.map((monitor, index) => `<div class="editable-row small-row"><code>${esc(monitor.host)} ${esc(monitor.type)}</code><div class="row-actions"><button class="symbol-button" type="button" data-edit-dns-monitor="${index}" aria-label="Edit ${esc(monitor.host)} ${esc(monitor.type)} monitor" title="Edit DNS monitor">✎</button><button class="symbol-button danger-symbol" type="button" data-remove-dns-monitor="${index}" aria-label="Remove ${esc(monitor.host)} ${esc(monitor.type)} monitor" title="Remove DNS monitor">−</button></div></div>`).join('') : '<p class="empty-inline">No DNS records are monitored.</p>';
 }
 
+const renewalFields = ['owner', 'registrar_account', 'auto_renew', 'fee', 'currency'];
+
 function openDomainEditor(index = null) {
   const domain = index === null ? '' : state.settings.monitored_domains[index];
   const configured = clone(state.settings.bimi_exceptions?.[domain] || {});
@@ -1034,6 +1058,10 @@ function openDomainEditor(index = null) {
   };
   $('#domain-editor-title').textContent = index === null ? 'Add domain' : 'Edit domain';
   $('#domain-name').value = domain;
+  const renewal = state.settings.renewal_updates?.[domain] || state.settings.renewal_metadata?.[domain] || {};
+  for (const field of renewalFields) {
+    $('#domain-form').elements.namedItem(field).value = renewal[field] ?? (field === 'auto_renew' ? 'unknown' : '');
+  }
   fillGroupSelect($('#domain-group'), state.settings.groups || [], 'Ungrouped', state.settings.domain_groups?.[domain] || '');
   $('#smtp-hosting-type').value = smtpProfile.hosting_type || 'auto';
   $('#smtp-provider').value = smtpProfile.provider || 'auto';
@@ -1244,6 +1272,16 @@ function saveDomain(event) {
   }
   catch (error) { return showDomainError(error.message); }
   const oldDomain = state.editor.originalDomain;
+  const renewal = Object.fromEntries(renewalFields.map(field => [field, event.currentTarget.elements.namedItem(field).value.trim()]));
+  if (renewal.fee && (!/^\d{1,8}(?:\.\d{1,2})?$/.test(renewal.fee) || !/^[a-z]{3}$/i.test(renewal.currency))) {
+    return showDomainError('Enter a renewal fee with up to two decimal places and a three-letter currency code.');
+  }
+  const previousRenewal = state.settings.renewal_updates?.[oldDomain] || state.settings.renewal_metadata?.[oldDomain] || {};
+  if (oldDomain !== domain || renewalFields.some(field => renewal[field] !== (previousRenewal[field] ?? (field === 'auto_renew' ? 'unknown' : '')))) {
+    state.settings.renewal_updates ||= {};
+    delete state.settings.renewal_updates[oldDomain];
+    state.settings.renewal_updates[domain] = renewal;
+  }
   if (state.editor.index === null) state.settings.monitored_domains.push(domain);
   else state.settings.monitored_domains[state.editor.index] = domain;
   if (oldDomain && oldDomain !== domain) {
@@ -1454,33 +1492,6 @@ async function showRoute(pathname, push = false) {
 
 $('#renewal-filter').oninput = renderRenewals;
 $('#renewal-window').onchange = renderRenewals;
-$('#registration-renewals').onclick = event => {
-  const edit = event.target.closest('[data-renewal-edit]');
-  if (!edit) return;
-  const row = state.renewals.rows.find(item => item.domain === edit.dataset.renewalEdit);
-  const form = $('#renewal-editor-form');
-  for (const field of ['domain', 'owner', 'registrar_account', 'auto_renew', 'fee', 'currency']) form.elements.namedItem(field).value = row[`${field}_override`] ?? row[field];
-  for (const field of ['owner', 'registrar_account']) {
-    form.elements.namedItem(field).placeholder = row[field] && !row[`${field}_override`] ? row[field] : '';
-  }
-  $('#renewal-editor-title').textContent = `Edit renewal for ${row.domain}`;
-  $('#renewal-editor-message').textContent = '';
-  $('#renewal-editor').showModal();
-};
-$('#renewal-editor-cancel').onclick = () => $('#renewal-editor').close();
-$('#renewal-editor-form').onsubmit = async event => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const button = event.submitter;
-  button.disabled = true;
-  $('#renewal-editor-message').textContent = '';
-  try {
-    await updateRenewals(Object.fromEntries(new FormData(form)));
-    $('#renewal-editor').close();
-    $('#renewal-message').textContent = 'Renewal saved.';
-  } catch (error) { $('#renewal-editor-message').textContent = error.message; }
-  finally { button.disabled = false; }
-};
 $('#renewal-import').onsubmit = async event => {
   event.preventDefault();
   const form = event.currentTarget;
@@ -1828,6 +1839,7 @@ document.onclick = async event => {
   if (removeDomain) {
     const index = Number(removeDomain.dataset.removeDomain);
     const removed = state.settings.monitored_domains.splice(index, 1)[0];
+    if (state.settings.renewal_updates) delete state.settings.renewal_updates[removed];
     if (state.settings.domain_groups) delete state.settings.domain_groups[removed];
     delete state.settings.dkim_selectors[removed];
     delete state.settings.tls_endpoints[removed];

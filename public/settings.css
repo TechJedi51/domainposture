@@ -98,11 +98,11 @@ html[data-theme="light"] .action{background:#0c71c312}
 .section-tabs button[aria-selected="true"]{border-color:color-mix(in srgb,var(--brand-blue) 45%,var(--line));background:var(--panel);color:var(--text);box-shadow:0 2px 10px #0002}
 .settings-tab-icon{width:22px;height:22px;flex:0 0 22px;background:var(--green);opacity:.68;mask-repeat:no-repeat;mask-position:center;mask-size:contain;-webkit-mask-repeat:no-repeat;-webkit-mask-position:center;-webkit-mask-size:contain}
 .section-tabs button[aria-selected="true"] .settings-tab-icon{opacity:1}
-.domains-icon{mask-image:url('/monitored-domains.svg');-webkit-mask-image:url('/monitored-domains.svg')}
-.appearance-icon{mask-image:url('/appearance.svg');-webkit-mask-image:url('/appearance.svg')}
-.opensearch-icon{mask-image:url('/opensearch.svg');-webkit-mask-image:url('/opensearch.svg')}
-.parsedmarc-icon{mask-image:url('/parsedmarc.svg');-webkit-mask-image:url('/parsedmarc.svg')}
-.general-icon{mask-image:url('/settings.svg');-webkit-mask-image:url('/settings.svg')}
+.domains-icon{mask-image:url('/images/monitored-domains.svg');-webkit-mask-image:url('/images/monitored-domains.svg')}
+.appearance-icon{mask-image:url('/images/appearance.svg');-webkit-mask-image:url('/images/appearance.svg')}
+.opensearch-icon{mask-image:url('/images/opensearch.svg');-webkit-mask-image:url('/images/opensearch.svg')}
+.parsedmarc-icon{mask-image:url('/images/parsedmarc.svg');-webkit-mask-image:url('/images/parsedmarc.svg')}
+.general-icon{mask-image:url('/images/settings.svg');-webkit-mask-image:url('/images/settings.svg')}
 .settings-tab-panel{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .settings-tab-panel[hidden]{display:none}
 .settings-tab-panel .domains-panel{grid-column:1/-1}
@@ -124,14 +124,14 @@ html[data-theme="light"] .action{background:#0c71c312}
 .toolbar-button:disabled{opacity:.62;transform:none}
 .toolbar-icon,.settings-tab-icon,.status-symbol{display:inline-block;flex:0 0 auto;background:currentColor;mask-repeat:no-repeat;mask-position:center;mask-size:contain;-webkit-mask-repeat:no-repeat;-webkit-mask-position:center;-webkit-mask-size:contain}
 .toolbar-icon{width:19px;height:19px}.toolbar-button .toolbar-icon{color:inherit}
-.dashboard-icon{mask-image:url('/dashboard.svg');-webkit-mask-image:url('/dashboard.svg')}
-.monitored-domains-icon{mask-image:url('/monitored-domains.svg');-webkit-mask-image:url('/monitored-domains.svg')}
-.system-status-icon{mask-image:url('/system-status.svg');-webkit-mask-image:url('/system-status.svg')}
-.run-checks-icon{mask-image:url('/run-checks.svg');-webkit-mask-image:url('/run-checks.svg')}
-.renewals-icon{mask-image:url('/renewals.svg');-webkit-mask-image:url('/renewals.svg')}
-.lookup-tools-icon{mask-image:url('/run-checks.svg');-webkit-mask-image:url('/run-checks.svg')}
-.settings-icon{width:20px;height:20px;mask-image:url('/settings.svg');-webkit-mask-image:url('/settings.svg')}
-.status-symbol{width:16px;height:16px;vertical-align:-2px;mask-image:url('/status.svg');-webkit-mask-image:url('/status.svg')}
+.dashboard-icon{mask-image:url('/images/dashboard.svg');-webkit-mask-image:url('/images/dashboard.svg')}
+.monitored-domains-icon{mask-image:url('/images/monitored-domains.svg');-webkit-mask-image:url('/images/monitored-domains.svg')}
+.system-status-icon{mask-image:url('/images/system-status.svg');-webkit-mask-image:url('/images/system-status.svg')}
+.run-checks-icon{mask-image:url('/images/run-checks.svg');-webkit-mask-image:url('/images/run-checks.svg')}
+.renewals-icon{mask-image:url('/images/renewals.svg');-webkit-mask-image:url('/images/renewals.svg')}
+.lookup-tools-icon{mask-image:url('/images/run-checks.svg');-webkit-mask-image:url('/images/run-checks.svg')}
+.settings-icon{width:20px;height:20px;mask-image:url('/images/settings.svg');-webkit-mask-image:url('/images/settings.svg')}
+.status-symbol{width:16px;height:16px;vertical-align:-2px;mask-image:var(--registry-icon,url('/images/status.svg'));-webkit-mask-image:var(--registry-icon,url('/images/status.svg'))}
 .status-symbol.healthy{color:var(--healthy)}
 .status-symbol.warning{color:var(--review)}
 .status-symbol.critical{color:var(--red)}
@@ -268,12 +268,17 @@ html[data-theme="light"] .certificate-days{opacity:.09}
 .renewal-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:16px;margin-bottom:18px}
 .renewal-cards .renewal-options{margin:0;min-height:0;padding:16px}
 .renewal-tools .field{margin:0}
-.renewal-group-heading th,.registered-domain-heading th{text-align:left;background:var(--panel)}
-.registered-domain-heading th{font-weight:500;color:var(--muted)}
-.registry-legend{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:16px 0}
-.registry-legend span{display:inline-flex;align-items:center;gap:5px}
+.renewal-group-heading th{text-align:left;background:var(--panel)}
 .renewal-status-icon{position:relative;display:inline-flex;vertical-align:middle;margin:2px}
 .renewal-tooltip{display:none;position:absolute;z-index:2;top:100%;left:0;width:max-content;max-width:14rem;white-space:normal;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text)}
 .renewal-status-icon:hover .renewal-tooltip,.renewal-status-icon:focus .renewal-tooltip{display:block}
 
 .renewal-search{min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text)}
+.groups-icon{mask-image:url('/images/groups.svg');-webkit-mask-image:url('/images/groups.svg')}
+.renewals-table tr:has(+ .renewal-details-row)>*{border-bottom:0;padding-bottom:2px}
+.renewals-table .renewal-details-row td{padding-top:2px;color:var(--muted)}
+.renewal-details-row span{display:inline-block;margin-right:1.25rem}
+
+.renewals-table .dot.info{background:var(--muted)}
+
+.status-symbol.neutral{color:var(--muted)}
