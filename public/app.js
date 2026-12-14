@@ -521,7 +521,7 @@ function renderRenewals() {
       const content = entries.map(row => `<tr><th scope="row">${esc(row.domain)}</th>${row.cells.map(cell => `<td>${cell}</td>`).join('')}</tr>${row.details ? `<tr class="renewal-details-row"><td colspan="${headings.length}">${row.details}</td></tr>` : ''}`).join('');
       return `<tbody><tr class="renewal-group-heading"><th scope="rowgroup" colspan="${headings.length}">${esc(group || 'Ungrouped')}</th></tr>${content}</tbody>`;
     }).join('');
-    $(selector).innerHTML = rows.length ? `<table><thead><tr>${headings.map(heading => `<th scope="col">${esc(heading)}</th>`).join('')}</tr></thead>${body}</table>` : `<p>${esc(empty)}</p>`;
+    $(selector).innerHTML = rows.length ? `<table><thead><tr>${headings.map(heading => `<th scope="col">${esc(heading)}</th>`).join('')}</tr></thead>${body}</table>` : empty ? `<p>${esc(empty)}</p>` : '';
   };
   const rows = selectedRenewals();
   renderRenewalForecast(rows, now);
@@ -575,12 +575,21 @@ function renderRenewals() {
     }));
   });
   renderTable('#registration-renewals', ['Monitored domain', 'Registrar', 'Published expiration', 'Registry status', 'RDAP lookup', 'Auto-renew'], registrations, 'No matching monitored domains.');
-  renderTable('#certificate-renewals', ['Monitored domain', 'Certificate', 'Expiration', 'Status', 'Last checked'], certificates, 'Certificate results appear for monitored services with TLS checks enabled.');
+  const certificateError = state.statusLoadError || state.data?.error;
+  const waiting = !certificateError && (!state.data?.generated_at || state.data.refreshing);
+  $('#certificate-renewals-message').textContent = certificateError
+    ? (certificates.length ? 'The latest check failed. Showing the last available certificate results.' : 'Certificate results could not be loaded. Retry or check System Status.')
+    : waiting && !certificates.length ? 'Waiting for certificate check results…' : '';
+  $('#retry-certificate-results').hidden = !certificateError && !waiting;
+  renderTable('#certificate-renewals', ['Monitored domain', 'Certificate', 'Expiration', 'Status', 'Last checked'], certificates,
+    certificateError || waiting ? '' : 'No certificate results are available. Enable TLS checks for a monitored domain and run checks.');
 }
 
 function renderStatus() {
   if (!state.data) return;
+  state.statusLoadError = false;
   $('#version').textContent = `v${state.data.version || 'unknown'}`;
+  if (state.route === '/renewals') renderRenewals();
   renderDomainMenu();
   renderDashboard();
   renderDomain();
@@ -720,9 +729,13 @@ function reportDestination(check) {
 async function loadStatus() {
   try {
     const response = await fetch('/api/status', { cache: 'no-store' });
-    state.data = await response.json();
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Unable to load monitoring status.');
+    state.data = data;
     renderStatus();
   } catch (error) {
+    state.statusLoadError = true;
+    if (state.route === '/renewals') renderRenewals();
     $('#domain-scores').innerHTML = `<div class="error">${esc(error.message)}</div>`;
     $('#attention').innerHTML = `<div class="error">${esc(error.message)}</div>`;
   }
@@ -1486,10 +1499,14 @@ async function showRoute(pathname, push = false) {
   }
   if (route === '/') renderDashboard();
   if (route === '/domains') renderDomain();
-  if (route === '/renewals') await loadRenewals();
+  if (route === '/renewals') {
+    renderRenewals();
+    await loadRenewals();
+  }
   if (route === '/status') await loadSystemStatus();
 }
 
+$('#retry-certificate-results').onclick = loadStatus;
 $('#renewal-filter').oninput = renderRenewals;
 $('#renewal-window').onchange = renderRenewals;
 $('#renewal-import').onsubmit = async event => {
@@ -1914,7 +1931,9 @@ setTheme(localStorage.getItem('domainposture-theme') || localStorage.getItem('ma
 setDomainSort(state.domainSort, false);
 updateLookupTool();
 showRoute(location.pathname);
-loadStatus();
+loadStatus().then(() => {
+  if (state.route === '/renewals' && state.data?.refreshing) followBackgroundRefresh(state.data.generated_at);
+});
 loadSystemStatus();
 setInterval(() => {
   const updated = $('#updated');
