@@ -472,7 +472,7 @@ function renewalStatusIcon(severity, label, registryIcon) {
   const icon = registryIcon
     ? `<span class="status-symbol ${severity}" aria-hidden="true" style="--registry-icon:url('/images/registry/${registryIcon}.svg')"></span>`
     : statusSymbol(severity, label);
-  return `<span class="renewal-status-icon" tabindex="0" aria-label="${esc(label)}" title="${esc(label)}">${icon}<span class="renewal-tooltip" aria-hidden="true">${esc(label)}</span></span>`;
+  return `<span class="renewal-status-icon" tabindex="0" aria-label="${esc(label)}">${icon}<span class="renewal-tooltip" aria-hidden="true">${esc(label)}</span></span>`;
 }
 
 const registryStatusHelp = {
@@ -498,7 +498,7 @@ function registryStatusMarkup(record) {
     const severity = Object.keys(registryIcons).find(color => registryIcons[color].includes(icon));
     const restriction = icon.match(/^(?:(client|server)-)?(delete|renew|transfer|update)-prohibited$/);
     const help = registryStatusHelp[icon] || (restriction
-      ? `${restriction[1] === 'client' ? 'The registrar' : 'The registry'} blocks the ${restriction[2]} operation.`
+      ? `${restriction[1] === 'client' ? 'The registrar' : 'The registry'} blocks ${{ delete: 'deletion', renew: 'renewal', transfer: 'transfers', update: 'registration updates' }[restriction[2]]}.`
       : icon.startsWith('pending-') && severity ? 'The registry has an operation awaiting completion.' : '');
     return renewalStatusIcon(severity || 'neutral', help ? `${status} · ${help}` : status, severity ? icon : undefined);
   }).join(' ');

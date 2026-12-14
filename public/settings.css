@@ -270,8 +270,8 @@ html[data-theme="light"] .certificate-days{opacity:.09}
 .renewal-tools .field{margin:0}
 .renewal-group-heading th{text-align:left;background:var(--panel)}
 .renewal-status-icon{position:relative;display:inline-flex;vertical-align:middle;margin:2px}
-.renewal-tooltip{display:none;position:absolute;z-index:2;top:100%;left:0;width:max-content;max-width:14rem;white-space:normal;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text)}
-.renewal-status-icon:hover .renewal-tooltip,.renewal-status-icon:focus .renewal-tooltip{display:block}
+.renewal-tooltip{display:none;pointer-events:none;position:absolute;z-index:2;top:100%;left:0;width:max-content;max-width:14rem;white-space:normal;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--text)}
+.renewal-status-icon:hover .renewal-tooltip,td:not(:has(.renewal-status-icon:hover)) .renewal-status-icon:focus-visible .renewal-tooltip{display:block}
 
 .renewal-search{min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text)}
 .groups-icon{mask-image:url('/images/groups.svg');-webkit-mask-image:url('/images/groups.svg')}
