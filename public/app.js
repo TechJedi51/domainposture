@@ -468,11 +468,38 @@ const registryIcons = {
   neutral: ['add-period', 'auto-renew-period', 'renew-period', 'transfer-period']
 };
 
+const registrarLogos = [
+  [/^cloudflare\b/i, 'cloudflare'],
+  [/^dynadot\b/i, 'dynadot'],
+  [/^go\s?daddy\b/i, 'godaddy'],
+  [/^hostinger\b/i, 'hostinger'],
+  [/^hover\b/i, 'hover'],
+  [/^(?:1&1\s+)?ionos\b/i, 'ionos'],
+  [/^name\.com\b/i, 'name-com'],
+  [/^namecheap\b/i, 'namecheap'],
+  [/^network\s+solutions\b/i, 'network-solutions'],
+  [/^porkbun\b/i, 'porkbun'],
+  [/^sedo\b/i, 'sedo'],
+  [/^squarespace\b/i, 'squarespace']
+];
+
+function registrarMarkup(record) {
+  const name = record?.registrar?.trim();
+  if (!name) return record ? 'Not published' : 'Unavailable';
+  const logo = registrarLogos.find(([pattern]) => pattern.test(name))?.[1];
+  if (!logo) return esc(name);
+  return renewalTooltip(name, `<img class="renewal-registrar-logo" src="/images/registrars/${logo}.svg" alt="">`);
+}
+
+function renewalTooltip(label, content) {
+  return `<span class="renewal-status-icon" tabindex="0" aria-label="${esc(label)}">${content}<span class="renewal-tooltip" aria-hidden="true">${esc(label)}</span></span>`;
+}
+
 function renewalStatusIcon(severity, label, registryIcon) {
   const icon = registryIcon
     ? `<span class="status-symbol ${severity}" aria-hidden="true" style="--registry-icon:url('/images/registry/${registryIcon}.svg')"></span>`
     : statusSymbol(severity, label);
-  return `<span class="renewal-status-icon" tabindex="0" aria-label="${esc(label)}">${icon}<span class="renewal-tooltip" aria-hidden="true">${esc(label)}</span></span>`;
+  return renewalTooltip(label, icon);
 }
 
 const registryStatusHelp = {
@@ -544,13 +571,13 @@ function renderRenewals() {
     const details = [['Owner', entry.owner], ['Registrar account', entry.registrar_account], ['Fee', entry.fee === '' ? '' : `${entry.currency} ${entry.fee}`]]
       .filter(([, value]) => value).map(([label, value]) => `<span><strong>${label}</strong> ${esc(value)}</span>`).join('');
     const autoRenew = entry.auto_renew === 'enabled' ? ['healthy', 'Auto-renew enabled']
-      : entry.auto_renew === 'disabled' ? ['critical', 'Auto-renew disabled'] : ['info', 'Auto-renew unknown'];
+      : entry.auto_renew === 'disabled' ? ['critical', 'Auto-renew disabled'] : ['warning', 'Auto-renew unknown'];
     return { domain, group: entry.group, expires: record?.expires_at, details, cells: [
-      esc(record?.registrar || (record ? 'Not published' : 'Unavailable')),
+      registrarMarkup(record),
       expiration(record?.expires_at, record ? 'Not published' : 'Unavailable'),
       registryStatusMarkup(record),
       `${esc(checked)}${freshness}`,
-      `<span class="dot ${autoRenew[0]}" role="img" aria-label="${autoRenew[1]}" title="${autoRenew[1]}"></span>`
+      renewalStatusIcon(...autoRenew, 'autorenew')
     ] };
   });
   const portfolio = new Map((state.renewals?.rows || []).map(row => [row.domain, row]));

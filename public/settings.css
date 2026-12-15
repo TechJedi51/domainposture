@@ -279,6 +279,6 @@ html[data-theme="light"] .certificate-days{opacity:.09}
 .renewals-table .renewal-details-row td{padding-top:2px;color:var(--muted)}
 .renewal-details-row span{display:inline-block;margin-right:1.25rem}
 
-.renewals-table .dot.info{background:var(--muted)}
+.renewal-registrar-logo{display:block;width:auto;height:24px;max-width:112px;object-fit:contain}
 
 .status-symbol.neutral{color:var(--muted)}
