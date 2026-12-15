@@ -480,7 +480,8 @@ const registrarLogos = [
   [/^network\s+solutions\b/i, 'network-solutions'],
   [/^porkbun\b/i, 'porkbun'],
   [/^sedo\b/i, 'sedo'],
-  [/^squarespace\b/i, 'squarespace']
+  [/^squarespace\b/i, 'squarespace'],
+  [/^tucows\b/i, 'tucows']
 ];
 
 function registrarMarkup(record) {

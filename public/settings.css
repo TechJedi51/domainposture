@@ -282,3 +282,8 @@ html[data-theme="light"] .certificate-days{opacity:.09}
 .renewal-registrar-logo{display:block;width:auto;height:24px;max-width:112px;object-fit:contain}
 
 .status-symbol.neutral{color:var(--muted)}
+
+#registration-renewals td:last-child .renewal-tooltip{top:auto;bottom:100%;left:auto;right:0}
+.check-reference dl{display:grid;gap:10px;margin:12px 0 0}
+.check-reference dt{font-weight:700}
+.check-reference dd{margin:3px 0 0;color:var(--muted);line-height:1.5}

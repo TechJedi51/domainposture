@@ -1,6 +1,6 @@
 {
   "name": "domainposture",
-  "version": "4.1.8",
+  "version": "4.1.9",
   "private": true,
   "description": "Actionable domain, email, and certificate health monitoring",
   "main": "server.js",
