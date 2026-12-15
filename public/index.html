@@ -21,7 +21,7 @@
   <header>
     <a class="brand" href="/" data-route="/">
       <img src="/images/domainposture.svg" alt="">
-      <span class="brand-copy"><strong>DomainPosture</strong><small id="version">v4.1.7</small></span>
+      <span class="brand-copy"><strong>DomainPosture</strong><small id="version">v4.1.8</small></span>
     </a>
     <nav class="topnav" aria-label="Primary navigation">
       <a class="toolbar-button" href="/" data-route="/" aria-label="Dashboard" title="Dashboard"><span class="toolbar-icon dashboard-icon" aria-hidden="true"></span><span class="toolbar-label">Dashboard</span></a>
@@ -326,11 +326,22 @@
     <div class="section-tabs" role="tablist" aria-label="Help sections">
       <button id="help-tab-welcome" role="tab" type="button" aria-selected="true" aria-controls="help-panel-welcome">Welcome</button>
       <button id="help-tab-checks" role="tab" type="button" aria-selected="false" aria-controls="help-panel-checks" tabindex="-1">Checks</button>
+      <button id="help-tab-registration" role="tab" type="button" aria-selected="false" aria-controls="help-panel-registration" tabindex="-1">Registration Status</button>
       <button id="help-tab-troubleshooting" role="tab" type="button" aria-selected="false" aria-controls="help-panel-troubleshooting" tabindex="-1">Troubleshooting</button>
       <button id="help-tab-third-party" role="tab" type="button" aria-selected="false" aria-controls="help-panel-third-party" tabindex="-1">3rd Party</button>
       <button id="help-tab-glossary" role="tab" type="button" aria-selected="false" aria-controls="help-panel-glossary" tabindex="-1">Glossary</button>
     </div>
     <div id="help-panel-welcome" role="tabpanel" aria-labelledby="help-tab-welcome" tabindex="0">
+      <section class="help-section">
+        <h2>Domains, groups, and renewals</h2>
+        <div class="glossary-grid">
+          <article><h3>Organize domains</h3><p>Add groups under Settings → Groups, then assign a group in Edit domain. Use All Groups or select a group on the Dashboard or in Monitored Domains. The Domains menu lists monitored domains under Needs Action or Healthy, including ungrouped domains.</p></article>
+          <article><h3>Manage renewal information</h3><p>In Settings → Domains → Edit domain → Renewal information, enter the owner, registrar account, auto-renew status, and optional fee and currency. Blank owner and account fields inherit the group defaults. Save settings to apply your changes.</p></article>
+          <article><h3>Review registrations</h3><p>Open Renewals → Domains to see published expiration dates, registrar names, and registry status icons. Hover or focus an icon for its meaning. Recognized registrar logos reveal the published name on hover or focus. A registrar name such as Tucows may cover several retail providers, so use your registrar account to confirm where you manage the domain.</p></article>
+          <article><h3>Plan upcoming renewals</h3><p>Choose a 30-, 60-, or 90-day forecast. Known fees are totaled by currency, with each shared registration counted once. Export the filtered list, import domains and renewal fields from CSV, or subscribe to registration and certificate dates. Keep the calendar URL private. Replacing or disabling it invalidates the old URL.</p></article>
+          <article><h3>Review certificate deadlines</h3><p>Renewals → TLS Certificates lists results for public HTTPS, configured origins, and additional TLS endpoints. It updates when monitoring results arrive. If loading fails, use Retry loading results. Run checks to request a new scan.</p></article>
+        </div>
+      </section>
       <section class="help-section">
         <div class="heading"><div><small>On-demand diagnostics</small><h2>Lookup Center tools</h2></div></div>
         <div class="glossary-grid">
@@ -362,18 +373,50 @@
           <article><h3>SPF</h3><p>Checks for exactly one SPF record, expands include and redirect references, detects invalid or unsafe mechanisms, counts DNS-querying terms against the limit of 10, and identifies softfail or policies that authorize every sender.</p></article>
           <article><h3>DMARC aggregate reports</h3><p>Shows message volume, separate alignment rates for messages that passed and failed DMARC, stacked daily results, top failing sources, and the receiving services that supplied reports. A failed-message count here does not imply that a matching RUF report exists.</p></article>
           <article><h3>Individual DMARC failure reports (RUF)</h3><p>Counts optional, message-level reports sent by some receiving providers. This count is separate from the failed-message total in aggregate reports. No matching index generally means that no RUF report has arrived, not that ParseDMARC failed. DomainPosture does not display message samples because they can contain personal or confidential content.</p></article>
-          <article><h3>DKIM</h3><p>Checks each configured selector for a published public key and reports missing, revoked, or weak RSA keys. Selectors must be entered because DNS cannot reliably discover them.</p></article>
+          <article><h3>DKIM</h3><p>Checks configured selectors for missing, revoked, or weak keys. Selectors must be entered because DNS cannot reliably discover them. DNS lookup failures appear as unavailable.</p></article>
           <article><h3>MTA-STS</h3><p>Checks the DNS signal, HTTPS policy file, policy mode, whether the policy covers every published MX host, and whether the active SMTP probe can negotiate STARTTLS with a trusted certificate for those hosts.</p></article>
           <article><h3>TLS reporting</h3><p>Looks up <code>_smtp._tls</code>, requires exactly one TLSRPTv1 policy, validates its syntax, and validates each mailto or HTTPS rua destination. It also summarizes stacked SMTP session results, reporting organizations, and failure types from parsedmarc. The values count SMTP sessions, not messages. Processed reports normally move to <code>Archive/SMTP-TLS</code>; DomainPosture reads the normalized OpenSearch data.</p></article>
           <article><h3>SMTP service</h3><p>Tests each published MX host on TCP port 25 for reachability, a valid SMTP greeting, STARTTLS negotiation and certificate trust, and unauthenticated relay protection. Reverse DNS, banner alignment, and single-location timing are supporting diagnostics rather than universal provider requirements. Managed-provider PTR and banner names may legitimately differ from the customer-facing MX name. DomainPosture negotiates STARTTLS before its envelope-only relay probe, uses the configured public probe hostname or a local address literal for EHLO, and stops before DATA, so it never sends a message.</p></article>
           <article><h3>SSL/TLS certificates</h3><p>Uses ssl-watch to validate the public certificate resolved through DNS and, when configured, connects directly to an origin IP while retaining the domain for SNI and hostname verification. Public and origin results are stored independently. Additional direct-TLS endpoints remain supported.</p></article>
           <article><h3>BIMI</h3><p>Checks the BIMI record, DMARC prerequisites, HTTPS logo, safe SVG content, and whether a mark certificate URL is published. After validation, the logo appears on the BIMI control card through DomainPosture’s same-origin image endpoint. You can independently ignore an intentionally self-asserted logo or intentionally absent logo permanently or for 1–120 months. Invalid records, unsafe logos, and unmet DMARC requirements remain actionable.</p></article>
           <article><h3>IP and domain reputation</h3><p>Screens the monitored domain and its receiving MX addresses against Spamhaus DBL, Spamhaus ZEN, and SpamCop through DNS. It is not a complete reputation score or a deliverability guarantee. Outbound sending services can use different IP addresses and should be checked separately. An unavailable provider is never reported as clean.</p></article>
+          <article><h3>Domain registration</h3><p>Periodic RDAP checks collect published expiration dates and registry status. When a lookup fails, Renewals shows any saved result with freshness information.</p></article>
           <article><h3>DNS change monitoring</h3><p>Stores a baseline for each selected record, ignores answer order and TTL-only changes, and can send a Discord alert after the configured number of consecutive changed observations. It is operational information and does not affect the posture score.</p></article>
         </div>
       </section>
     </div>
+    <div id="help-panel-registration" role="tabpanel" aria-labelledby="help-tab-registration" tabindex="0" hidden>
+      <section class="help-section">
+        <h2>Domain lifecycle and restriction statuses</h2>
+        <p>Renewals shows the registry’s published registration states from RDAP. A domain can have several statuses at once. EPP is the protocol registrars use to manage registrations, and its codes often appear in camel case, such as <code>clientTransferProhibited</code>. In RDAP, the same code may appear as <code>client transfer prohibited</code>.</p>
+        <p>Green marks active or OK registrations. Yellow flags a restriction or pending change to review in context. Red flags a hold, inactive registration, redemption, or pending deletion. Grace periods and unknown states use neutral icons. The Auto-Renew indicator is separate and reflects the value you entered in DomainPosture. Confirm the actual setting and renewal deadline with your registrar.</p>
+        <div class="glossary-grid">
+          <article><h3>Active or OK</h3><p>The registration is active or the registry has reported its normal status. No status change is needed. Review the expiration date and renewal settings in your registrar account.</p></article>
+          <article><h3>Locked and prohibited operations</h3><p>Delete, renew, transfer, and update restrictions block the named operation. A client restriction comes from the registrar. A server restriction comes from the registry. Expected transfer, update, and delete locks can protect the domain and can stay enabled. If an authorized operation is blocked, ask the registrar to remove the specific restriction temporarily and restore any intended lock afterward. Check a renew prohibition promptly, especially near expiration. Your registrar can help escalate server restrictions.</p></article>
+          <article><h3>Client hold, server hold, or inactive</h3><p>A hold can take the domain out of DNS. Inactive can indicate missing delegation. Check registrar notices, billing, contact verification, and configured nameservers. If the cause is unclear or the website or mail is down, contact the registrar promptly. Ask for the reason and what is required to restore delegation.</p></article>
+          <article><h3>Pending create, renew, transfer, or update</h3><p>The registry is processing the named operation. For a change you requested, check its progress in the registrar portal. Contact the registrar if it is overdue or unexpected. Treat an unexpected transfer as urgent and ask the registrar to stop it.</p></article>
+          <article><h3>Redemption, pending restore, or pending delete</h3><p>If you want to keep the domain, contact the registrar immediately. Redemption may allow restoration for a fee. Pending restore means the registrar has started restoration, so confirm any required steps and deadlines. Pending delete may mean restoration is no longer available. Read it alongside any redemption or pending restore status and confirm your options with the registrar. Deadlines vary by TLD.</p></article>
+          <article><h3>Add, auto-renew, renew, or transfer period</h3><p>These are registry grace periods after the corresponding event. An expected grace period needs no fix. Confirm unexpected activity with the registrar. A registry auto-renew period alone does not confirm that you paid for renewal or that the domain is set to renew in your account.</p></article>
+          <article><h3>Unknown status or unavailable lookup</h3><p>Hover or focus the icon for the exact value. If a lookup fails, review its time and freshness, retry, and check the registrar portal. A registry can publish an unfamiliar code or omit a field. Verify the status and deadline directly when a renewal is due.</p></article>
+        </div>
+        <p><a href="https://www.icann.org/resources/pages/epp-status-codes-2014-06-16-en">ICANN EPP status guide</a> · <a href="https://www.iana.org/assignments/rdap-json-values/rdap-json-values.xhtml">IANA RDAP status registry</a></p>
+      </section>
+    </div>
     <div id="help-panel-troubleshooting" role="tabpanel" aria-labelledby="help-tab-troubleshooting" tabindex="0" hidden>
+      <section class="help-section">
+        <h2>Fix a finding</h2>
+        <p>Open the affected domain from the Dashboard, select the check’s details, and read What this means, Next action, and Evidence. Identify the exact DNS record, host, certificate, or report source before making changes. Recheck after the change takes effect and compare the new result with the original evidence.</p>
+        <div class="glossary-grid">
+          <article><h3>DNS lookup unavailable or incorrect results</h3><p>Compare the answer in Lookup Center with the expected record in your DNS host. A timeout or resolver error means DomainPosture could not verify the record. Check Settings → General → DNS resolver for record checks, and confirm that the deployment can reach that resolver. For a confirmed missing or incorrect record, correct the exact name and type at the authoritative DNS host and allow cached answers to expire.</p></article>
+          <article><h3>SPF, DKIM, and DMARC</h3><p>SPF needs one policy per sending domain. Compare its authorized senders and lookup count with current provider requirements. For DKIM, confirm which selector your sender uses, publish the key or CNAME it supplies, and add the selector in Edit domain. For DMARC, publish one policy at <code>_dmarc</code>. Use aggregate reports to align legitimate senders through SPF or DKIM before tightening enforcement. Investigate unfamiliar sources before authorizing them.</p></article>
+          <article><h3>MTA-STS and TLS reporting</h3><p>Check <code>_mta-sts</code> and serve the policy at <code>https://mta-sts.example.com/.well-known/mta-sts.txt</code>. Cover every published MX and verify trusted STARTTLS before switching to enforce. Change the DNS policy ID when you update the policy. For TLS-RPT, publish one valid policy at <code>_smtp._tls</code> and verify its report destination.</p></article>
+          <article><h3>SMTP service and STARTTLS</h3><p>Read the MX probe evidence to see whether the failure occurred at connection, greeting, STARTTLS, certificate validation, or relay testing. Respect the displayed retry time after rate limiting or a cached probe. A disconnect before the recipient test leaves relay status inconclusive. Confirm repeat failures from an appropriate independent network and bring the host, timestamp, and transcript to your mail provider.</p></article>
+          <article><h3>Expired, invalid, or unavailable certificates</h3><p>Identify whether the failing check is public HTTPS, an origin, or an additional TLS endpoint. Check the hostname, port, certificate chain, and expiration. Replace or renew the certificate on the endpoint that presents it. For origin checks, verify the configured origin IP and the certificate for the monitored hostname. Use Check Now to confirm the new result and fingerprint.</p></article>
+          <article><h3>BIMI, reputation, and DNS changes</h3><p>Verify DMARC enforcement before correcting BIMI. Check the HTTPS logo URL and use the provider’s SVG requirements. For a blocklist finding, verify the exact listed domain or IP with the listing provider and address its stated cause before requesting removal. For DNS change alerts, compare the old and new values with the intended change and investigate unexplained changes at your DNS host.</p></article>
+          <article><h3>Missing or stale reports</h3><p>Check the reporting window, report mailbox, ParseDMARC heartbeat, and OpenSearch index patterns in System Status. Verify that reports are arriving and being parsed, then check whether documents appear in the expected indexes. An optional RUF report may never arrive even when aggregate reports show failures.</p></article>
+          <article><h3>Backups, secrets, and alerts</h3><p>Use System Status to check persistent storage and secret availability. If existing secrets cannot be decrypted, restore the original key from your recovery copy. For missed alerts, check the notification switches and webhook settings under Settings → General. For backup failures, check the app’s backup settings, writable storage, and recent logs before retrying.</p></article>
+        </div>
+      </section>
       <section class="help-section">
         <div class="heading"><div><small>Troubleshooting</small><h2>System Status and logs</h2></div></div>
         <div class="glossary-grid">
@@ -466,6 +509,8 @@
           <div><dt>SRV record</dt><dd>A DNS record that identifies a service’s target host, port, priority, and weight.</dd></div>
           <div><dt>DNSSEC</dt><dd>DNS Security Extensions. A validating resolver uses signed DNS data to detect forged or altered responses.</dd></div>
           <div><dt>RDAP</dt><dd>Registration Data Access Protocol. The structured HTTPS replacement for most public WHOIS registration lookups.</dd></div>
+          <div><dt>EPP</dt><dd>Extensible Provisioning Protocol. Registrars and registries use it to manage registrations and communicate lifecycle and restriction statuses.</dd></div>
+          <div><dt>Registrar and registry</dt><dd>The registrar manages your registration account. The registry operates the TLD and publishes registration data.</dd></div>
           <div><dt>ASN</dt><dd>Autonomous System Number. It identifies a network that announces IP address prefixes through BGP.</dd></div>
           <div><dt>DNSBL</dt><dd>A DNS-based blocklist used as one reputation signal. A provider-unavailable result is not the same as a clean result.</dd></div>
           <div><dt>TLS-RPT</dt><dd>SMTP TLS reporting policy published as a TXT record at <code>_smtp._tls</code>. It identifies where aggregate delivery-security reports should be sent.</dd></div>
